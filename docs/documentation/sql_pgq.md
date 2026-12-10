@@ -93,6 +93,103 @@ Each vertex `(a:Person)` and edge `[k:Knows]` consists of a variable name and an
 - The label is written as `:label` or `IS label`, for example `(a IS Person)`. Labels are case-insensitive.
 - A `WHERE` clause inside the element filters that element, for example `(a:Person WHERE a.firstName = 'Jan')` or `[k:Knows WHERE k.creationDate > '2012-01-01']`.
 
+### Vertices without a label
+
+A vertex can be written without a label when the pattern decides its table. DuckPGQ picks the table in this order:
+
+- The label written on another occurrence of the same variable in the `MATCH`.
+- The label with the same name as the variable: `(person)` is read as `(person:person)`.
+- The vertex table that the labelled edges next to the vertex can end at. After `-[w:WorksAt]->` this is the destination table of `WorksAt`, before it the source table; for `-[]-` either end fits. When the vertex at the other end of the edge has a label, that end has to fit too. When a variable occurs several times, the edges next to all occurrences are taken together.
+- The only vertex table of the graph, when there is just one.
+
+The following graph has three vertex tables. In each query the labelled edge fixes the table of the vertices without a label:
+
+```sql
+CREATE TABLE Person (id INTEGER, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cas');
+CREATE TABLE Company (id INTEGER, name VARCHAR);
+INSERT INTO Company VALUES (10, 'Acme'), (11, 'Bolt');
+CREATE TABLE City (id INTEGER, name VARCHAR);
+INSERT INTO City VALUES (20, 'Delft'), (21, 'Ede');
+CREATE TABLE worksAt (pid INTEGER, cid INTEGER);
+INSERT INTO worksAt VALUES (1, 10), (2, 11);
+CREATE TABLE livesIn (pid INTEGER, cid INTEGER);
+INSERT INTO livesIn VALUES (1, 20), (3, 21);
+
+CREATE PROPERTY GRAPH social
+VERTEX TABLES (Person, Company, City)
+EDGE TABLES (
+    worksAt SOURCE KEY (pid) REFERENCES Person (id)
+            DESTINATION KEY (cid) REFERENCES Company (id) LABEL WorksAt,
+    livesIn SOURCE KEY (pid) REFERENCES Person (id)
+            DESTINATION KEY (cid) REFERENCES City (id) LABEL LivesIn
+);
+
+FROM GRAPH_TABLE (social
+  MATCH (p:Person)-[w:WorksAt]->(c)
+  COLUMNS (p.name AS person, c.name AS company)
+) ORDER BY person;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────┐
+│ person  │ company │
+│ varchar │ varchar │
+├─────────┼─────────┤
+│ Ann     │ Acme    │
+│ Bob     │ Bolt    │
+└─────────┴─────────┘
+```
+
+Here `p` needs no label either: it is the source of both `WorksAt` and `LivesIn`, so it is a `Person`, `c` is a `Company` and `t` a `City`:
+
+```sql
+FROM GRAPH_TABLE (social
+  MATCH (p)-[w:WorksAt]->(c), (p)-[l:LivesIn]->(t)
+  COLUMNS (p.name AS person, c.name AS company, t.name AS city)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────┬─────────┐
+│ person  │ company │  city   │
+│ varchar │ varchar │ varchar │
+├─────────┼─────────┼─────────┤
+│ Ann     │ Acme    │ Delft   │
+└─────────┴─────────┴─────────┘
+```
+
+With a label disjunction on the edge, the vertex takes the table that fits each edge table, so `x` below is a `Company` for `WorksAt` and a `City` for `LivesIn`:
+
+```sql
+FROM GRAPH_TABLE (social
+  MATCH (p:Person)-[e:WorksAt|LivesIn]->(x)
+  COLUMNS (p.name AS person, x.name AS place)
+) ORDER BY person, place;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────┐
+│ person  │  place  │
+│ varchar │ varchar │
+├─────────┼─────────┤
+│ Ann     │ Acme    │
+│ Ann     │ Delft   │
+│ Bob     │ Bolt    │
+│ Cas     │ Ede     │
+└─────────┴─────────┘
+```
+
+When more than one vertex table fits, or none does, the query fails and asks for a label. In `(a)-[w:WorksAt]-(b)` the edge has no direction and neither end has a label, so `a` could be a `Person` or a `Company`:
+
+```sql { .yaml .no-copy }
+Binder Error: Vertex pattern (a) has no label and is ambiguous: vertex tables Person, Company are all endpoints of -[w:WorksAt]-; specify a label
+```
+
+Labelling one end is enough: `(c)-[w:WorksAt]-(p:Person)` makes `c` a `Company`. A vertex with no labelled edge next to it, such as `(a)` alone in this graph, fails with `has 3 vertex tables (Person, Company, City); specify a label`.
+
+The table is only inferred from labels written in the `MATCH`. It is not passed on along a chain of vertices and edges without labels, and an edge without a label does not decide the table of its endpoints: `(p:Person)-[k]->(c)` still needs a label on `c` or `k`.
+
 ### Edge directions
 
 The previous query featured a right-directed edge, `()-[]->()`, meaning that the left node pattern is the source, and the right is the destination.
