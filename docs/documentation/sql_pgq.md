@@ -90,7 +90,7 @@ A `GRAPH_TABLE` can be used anywhere DuckDB accepts a table: in joins, subquerie
 Each vertex `(a:Person)` and edge `[k:Knows]` consists of an optional variable name and an optional label:
 
 - The variable name (`a`, `k`) is needed only to refer to the element elsewhere in the query. Anonymous elements such as `()`, `(:Person)`, `[]` and `[:Knows]` are allowed, and so are the short edge forms `->`, `<-`, `-` and `<->` for an edge without variable or label. Anonymous elements are left out of the columns returned without `COLUMNS` or with `COLUMNS (*)`.
-- The label is written as `:label` or `IS label`, for example `(a IS Person)`. Labels are case-insensitive.
+- The label is written as `:label` or `IS label`, for example `(a IS Person)`. Labels and variable names are case-insensitive, as identifiers are elsewhere in DuckDB.
 - Several labels can be combined with `|`: `(x:Student|University)` matches a vertex of either table, `-[e:Knows|StudyAt]->` an edge of either. A property that only some of the tables have is `NULL` for the others.
 - A `WHERE` clause inside the element filters that element, for example `(a:Person WHERE a.firstName = 'Jan')` or `[k:Knows WHERE k.creationDate > '2012-01-01']`.
 - A variable that occurs more than once in a `MATCH` denotes the same element. It only needs its label in one of the places.
@@ -384,7 +384,7 @@ ORDER BY name;
 └─────────┴────────┘
 ```
 
-A pattern can have several quantified edges, and also contain more than one `GRAPH_TABLE` with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
+A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
 
 The limits of quantified edges:
 
