@@ -6,7 +6,9 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 
 - Local Clustering Coefficient
 - Weakly Connected Component
+- Strongly Connected Component
 - PageRank
+- Weighted shortest paths from one source (Dijkstra)
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -95,6 +97,90 @@ Example query:
 SELECT *
 FROM weakly_connected_component('snb', 'Person', 'Knows');
 ```
+
+## Strongly Connected Component
+
+A **Strongly Connected Component (SCC)** is a group of nodes in which every node can reach every other node by following the edges in their direction. The syntax and the result are those of the weakly connected component:
+
+```sql
+SELECT *
+FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component. The edge table must connect the vertex table to itself.
+
+The examples of this section and the next use a small graph of roads between cities:
+
+```sql
+CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE Road (src BIGINT, dst BIGINT, km INTEGER);
+INSERT INTO City VALUES (1, 'Amsterdam'), (2, 'Utrecht'), (3, 'Arnhem'), (4, 'Zwolle'), (5, 'Groningen');
+INSERT INTO Road VALUES (1, 2, 45), (2, 3, 65), (1, 4, 110), (4, 3, 70), (3, 1, 100), (4, 5, 105);
+
+CREATE PROPERTY GRAPH roads
+VERTEX TABLES (City)
+EDGE TABLES (
+  Road SOURCE KEY (src) REFERENCES City (id)
+       DESTINATION KEY (dst) REFERENCES City (id)
+       LABEL Road
+);
+
+SELECT c.name, s.componentId
+FROM strongly_connected_component('roads', 'City', 'Road') s
+JOIN City c ON c.id = s.id
+ORDER BY c.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬─────────────┐
+│   name    │ componentId │
+│  varchar  │    int64    │
+├───────────┼─────────────┤
+│ Amsterdam │           0 │
+│ Utrecht   │           0 │
+│ Arnhem    │           0 │
+│ Zwolle    │           0 │
+│ Groningen │           4 │
+└───────────┴─────────────┘
+```
+
+Groningen can be reached, but there is no road back, so it forms a component of its own.
+
+## Weighted shortest paths (Dijkstra)
+
+The `dijkstra` function computes the length of the cheapest path from one source node to every node, where the cost of a path is the sum of the weights of its edges:
+
+```sql
+SELECT *
+FROM dijkstra('<property graph>', '<vertex label>', '<edge label>', '<weight property>', <source key>);
+```
+
+- `<weight property>`: the property of the edge table that holds the weight of an edge (e.g., `km`). It must be numeric.
+- `<source key>`: the value of the vertex table's key of the source node (e.g., `1`), not its `rowid`.
+
+The query returns the **primary key** of the vertex table and the **distance** from the source: a `BIGINT` for integer weights, a `DOUBLE` for floating-point and decimal weights. Nodes the source cannot reach get `NULL`, and the source itself `0`. Edges are followed in their direction. The distances from Amsterdam in the road graph above:
+
+```sql
+SELECT c.name, d.distance
+FROM dijkstra('roads', 'City', 'Road', 'km', 1) d
+JOIN City c ON c.id = d.id
+ORDER BY d.distance, c.name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬──────────┐
+│   name    │ distance │
+│  varchar  │  int64   │
+├───────────┼──────────┤
+│ Amsterdam │        0 │
+│ Utrecht   │       45 │
+│ Arnhem    │      110 │
+│ Zwolle    │      110 │
+│ Groningen │      215 │
+└───────────┴──────────┘
+```
+
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. The edge table must connect the vertex table to itself.
 
 ## PageRank
 
