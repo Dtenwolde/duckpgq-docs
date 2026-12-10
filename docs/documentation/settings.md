@@ -25,6 +25,18 @@ WHERE name LIKE 'duckpgq%';
 
 Vertex join elimination relies on every edge referencing an existing vertex. This is checked when the property graph is created (see [Edges must reference existing vertices](property_graph.md#edges-must-reference-existing-vertices)), but not for rows modified afterwards.
 
+Vertex join elimination also needs the referenced key of the vertex table to be declared unique, with a `PRIMARY KEY` or `UNIQUE` constraint; uniqueness of the data alone is not enough. Tables created with `CREATE TABLE ... AS` have no constraints, so their vertex joins are kept. The constraint can be added after the property graph exists, for example:
+
+```sql
+ALTER TABLE Person ADD PRIMARY KEY (id);
+```
+
+The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for example a count over a `GRAPH_TABLE` that is left-joined to another table; `FULL OUTER` joins are not factorized.
+
+## Memory
+
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions and of `dijkstra` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `pagerank`, `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+
 ## Grammar
 
 The SQL/PGQ syntax is enabled with DuckDB's `active_grammar_extensions` setting:
