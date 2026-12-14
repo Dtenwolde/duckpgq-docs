@@ -97,6 +97,28 @@ SELECT DISTINCT id FROM (
 );
 ```
 
+The table names can be qualified with a schema or an attached database, and any name may be a keyword or contain spaces or capitals; the pragma quotes them. Here the edge table is in schema `graph`, the new table is called `group` and its column `Node ID`:
+
+```sql
+CREATE SCHEMA graph;
+CREATE TABLE graph.edges (src INT, dst INT);
+INSERT INTO graph.edges VALUES (1, 2), (2, 3), (3, 1), (3, 4);
+PRAGMA create_vertex_table('graph.edges', 'src', 'dst', 'graph.group', 'Node ID');
+FROM graph."group" ORDER BY "Node ID";
+```
+
+```sql { .yaml .no-copy }
+┌─────────┐
+│ Node ID │
+│  int32  │
+├─────────┤
+│       1 │
+│       2 │
+│       3 │
+│       4 │
+└─────────┘
+```
+
 ### Notes
 - Both source and destination values are combined and deduplicated using DISTINCT.
 - The resulting vertex_table_name will have a single column named id_column_name, containing all unique vertex IDs.

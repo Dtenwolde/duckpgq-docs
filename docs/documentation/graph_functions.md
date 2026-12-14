@@ -260,6 +260,39 @@ ORDER BY id;
 
 Each column holds the same values as the function called on its own. Every call builds its own in-memory representation of the graph, also when two calls use the same edge table, so a query with several calls over a large graph needs memory for each of them.
 
+## Naming the Graph
+
+The first argument of every graph function is the name of the property graph, written as it would be in SQL. Case does not matter, and the name can be qualified with a schema or an attached database, as in [`GRAPH_TABLE`](property_graph.md#qualified-names). With the `social` graph from the previous section:
+
+```sql
+SELECT *
+FROM weakly_connected_component('memory.main.Social', 'Person', 'Follows')
+ORDER BY id;
+```
+
+```text
+┌───────┬─────────────┐
+│  id   │ componentId │
+│ int32 │    int64    │
+├───────┼─────────────┤
+│     1 │           3 │
+│     2 │           4 │
+│     3 │           4 │
+│     4 │           3 │
+│     5 │           4 │
+└───────┴─────────────┘
+```
+
+Because the name is read as SQL, a dot separates its parts. A graph whose name itself contains a dot, created as `CREATE PROPERTY GRAPH "my.graph" ...`, is passed with its double quotes: `pagerank('"my.graph"', ...)`.
+
+A graph that does not exist, or does not exist in the schema that is named, is a binder error:
+
+```text
+Binder Error: Property graph social_graph does not exist
+```
+
+The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
+
 !!! note "Arguments as string literals"
     Earlier versions of these docs passed the arguments as bare identifiers, for example `pagerank(snb, Person, Knows)`.
     DuckDB v2.0 deprecates this and prints a warning, so pass the names as string literals instead.

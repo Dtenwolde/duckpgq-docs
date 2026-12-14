@@ -311,7 +311,7 @@ LIMIT 1;
 
 Vertex and edge tables can be qualified with a schema or an attached database, for example `VERTEX TABLES (s.Person)`. The property graph name can be qualified too: `CREATE PROPERTY GRAPH s.snb ...` creates the graph in schema `s`. Unqualified graphs are created in the `main` schema.
 
-Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `ALTER`, `DROP`, `DESCRIBE` or `SUMMARIZE`, has to match the catalog and schema the graph was created in.
+Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `ALTER`, `DROP`, `DESCRIBE`, `SUMMARIZE` or a [graph function](graph_functions.md#naming-the-graph), has to match the catalog and schema the graph was created in.
 
 Temporary property graphs (`CREATE TEMPORARY PROPERTY GRAPH`) are not supported.
 
