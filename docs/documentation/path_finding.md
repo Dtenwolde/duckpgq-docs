@@ -1,0 +1,153 @@
+# Path-Finding
+
+SQL/PGQ has a concise syntax for path-finding within a query. This enables us to find the shortest path length between any pairs of nodes in the graph.
+
+DuckPGQ supports finding `ANY SHORTEST` path between nodes, which is non-deterministic: when several shortest paths exist, any one of them is returned.
+
+The examples use the `snb` property graph created in [SQL/PGQ](sql_pgq.md#creating-the-property-graph). To query the shortest path length between Jan and the first five persons sorted alphabetically, use the following query:
+
+``` sql
+FROM GRAPH_TABLE (snb
+    MATCH p = ANY SHORTEST (a:Person WHERE a.firstName = 'Jan')-[k:knows]->+(b:Person)
+    COLUMNS (path_length(p) AS length, b.firstName)
+  )
+ORDER BY firstName, length
+LIMIT 5;
+```
+
+The result will be:
+
+```sql { .yaml .no-copy }
+┌────────┬─────────────┐
+│ length │  firstName  │
+│ int64  │   varchar   │
+├────────┼─────────────┤
+│      3 │ Abdul Haris │
+│      2 │ Aleksandr   │
+│      2 │ Alexei      │
+│      1 │ Ali         │
+│      2 │ Ali         │
+└────────┴─────────────┘
+```
+
+There are two persons named Ali in the dataset, which is why the name appears twice.
+
+## Quantifiers
+
+The previous query showed the `+` syntax, which is syntactic sugar for finding the paths with a lower bound of 1, and no upper bound. This can also be denoted as `()-[]->{1,}()`.
+
+The supported quantifiers are:
+
+| Quantifier | Lower bound | Upper bound |
+|------------|-------------|-------------|
+| `*`        | 0           | none        |
+| `+`        | 1           | none        |
+| `{n}`      | `n`         | `n`         |
+| `{n,m}`    | `n`         | `m`         |
+| `{n,}`     | `n`         | none        |
+| `{,m}`     | 0           | `m`         |
+
+Quantifiers can be used on edges with any direction, for example `-[k:Knows]-*` to search the graph as undirected.
+
+A lower bound of 0 also matches the source vertex itself as a path of length 0, and `{0,0}` matches only that: the vertices on both sides are the same, and the path has length 0 and no edges. Quantifiers with an upper bound of 1 (`{0,1}`, `{,1}`) currently match only paths of length 1. The `?` after an edge is not a quantifier but makes the edge [optional](pattern_matching.md#optional-edges).
+
+DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows]->{2,3}(b:Student)
+    COLUMNS (b.name, path_length(p) AS length, vertices(p))
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────┬─────────────┐
+│  name   │ length │ vertices(p) │
+│ varchar │ int64  │   int64[]   │
+├─────────┼────────┼─────────────┤
+│ Cas     │      2 │ [0, 1, 2]   │
+│ Dee     │      2 │ [0, 2, 3]   │
+└─────────┴────────┴─────────────┘
+```
+
+A `WHERE` inside a quantified edge applies to every edge of the path. It can only refer to the properties of that edge. The people Ana reaches through friendships made in 2020 or later:
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows WHERE k.since >= 2020]->+(b:Student)
+    COLUMNS (b.name, path_length(p) AS length)
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────┐
+│  name   │ length │
+│ varchar │ int64  │
+├─────────┼────────┤
+│ Cas     │      1 │
+│ Dee     │      2 │
+└─────────┴────────┘
+```
+
+A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
+
+The limits of quantified edges:
+
+- A label disjunction (`-[e:A|B]->*`) and the both-directions edge `<-[]->` cannot be quantified.
+- With `ANY SHORTEST`, a pattern with two quantified edges returns one row per intermediate vertex rather than one per pair of endpoints.
+
+A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, since otherwise the number of results could be infinite.
+
+## Path modes and search prefixes
+
+The parser accepts the full set of SQL/PGQ search prefixes and path modes, but only the following are implemented:
+
+| Syntax | Supported |
+|--------|-----------|
+| `ANY SHORTEST` | Yes |
+| `WALK` (the default path mode) | Yes |
+| `ALL SHORTEST` | Not yet |
+| `SHORTEST k` | Not yet |
+| `TRAIL`, `SIMPLE`, `ACYCLIC` | Not yet |
+
+Using a prefix or path mode that is not implemented yet results in a `Not implemented Error`.
+
+## Retrieving the path
+
+DuckPGQ also allows you to retrieve the `rowid`’s of the nodes and edges that are on the shortest path by adding `element_id(<path variable>)` in the `COLUMNS` clause.
+
+Other options are:
+
+- `vertices(<path variable>)` : Returns the `rowid` ’s of the vertices on the shortest path.
+- `edges(<path variable>)` : Returns the `rowid` ’s of the edges on the shortest path.
+- `path_length(<path variable>)`: Returns the path length of the shortest path.
+
+The following query shows an example:
+
+``` sql
+FROM GRAPH_TABLE (snb
+    MATCH p = ANY SHORTEST (a:Person WHERE a.firstName = 'Jan')-[k:knows]->+(b:Person)
+    COLUMNS (element_id(p), vertices(p), edges(p), path_length(p) AS length, b.firstName)
+  )
+ORDER BY firstName, length
+LIMIT 5;
+```
+
+The result will be:
+
+```sql { .yaml .no-copy }
+┌───────────────────────────┬────────────────┬─────────────┬────────┬─────────────┐
+│       element_id(p)       │  vertices(p)   │  edges(p)   │ length │  firstName  │
+│          int64[]          │    int64[]     │   int64[]   │ int64  │   varchar   │
+├───────────────────────────┼────────────────┼─────────────┼────────┼─────────────┤
+│ [1, 3, 5, 22, 26, 66, 44] │ [1, 5, 26, 44] │ [3, 22, 66] │      3 │ Abdul Haris │
+│ [1, 5, 33, 79, 39]        │ [1, 33, 39]    │ [5, 79]     │      2 │ Aleksandr   │
+│ [1, 3, 5, 24, 32]         │ [1, 5, 32]     │ [3, 24]     │      2 │ Alexei      │
+│ [1, 3, 5]                 │ [1, 5]         │ [3]         │      1 │ Ali         │
+│ [1, 3, 5, 21, 21]         │ [1, 5, 21]     │ [3, 21]     │      2 │ Ali         │
+└───────────────────────────┴────────────────┴─────────────┴────────┴─────────────┘
+```
+
+To turn the `rowid`'s back into rows, `unnest` the list and join it with the vertex or edge table on `rowid`. See the *Shortest Route Between Airports* example on the [home page](../index.md).

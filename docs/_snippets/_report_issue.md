@@ -1,7 +1,6 @@
-<div class="md-typeset" style="border: 1px solid var(--md-primary-fg-color); border-radius: 8px; padding: 10px; background-color: var(--md-overlay-bg-color); margin: 20px 0;">
-  <a href="#" id="report-issue-link" class="externallink" target="_blank" style="text-decoration: none; font-weight: bold; color: var(--md-primary-fg-color);">
-    📢 Report a Documentation Issue
-  </a>
+<div class="pgq-report" markdown>
+:material-message-alert-outline: Something wrong or unclear on this page?
+<a href="#" id="report-issue-link" class="externallink" target="_blank">Report a documentation issue</a>
 </div>
 
 <script>

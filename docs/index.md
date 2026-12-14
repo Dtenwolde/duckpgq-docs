@@ -4,14 +4,26 @@ hide:
   - toc
 ---
 
-<div style="text-align: center; padding: 20px;">
-  <h1 style="font-size: 2.5em; font-weight: bold; margin-bottom: 10px;">DuckPGQ</h1>
-  <p style="font-size: 1.2em; color: var(--md-primary-fg-color);">
-    DuckPGQ is a DuckDB community extension for graph workloads that supports the SQL/PGQ standard.
-  </p>
-  <p style="font-size: 1.1em; color: var(--md-default-fg-color); margin-top: 10px; font-style: italic;">
-    Leveraging the power of DuckDB to bring high-performance, SQL-based graph query capabilities directly to your analytical workflows.
-  </p>
+<div class="pgq-hero" markdown>
+<div class="pgq-hero__text" markdown>
+
+# DuckPGQ
+
+DuckPGQ is a DuckDB community extension for graph workloads that supports the SQL/PGQ standard.
+{ .pgq-hero__lead }
+
+Leveraging the power of DuckDB to bring high-performance, SQL-based graph query capabilities directly to your analytical workflows.
+{ .pgq-hero__sub }
+
+[Get started](documentation/loading.md){ .md-button .md-button--primary }
+[SQL/PGQ guide](documentation/sql_pgq.md){ .md-button }
+[:fontawesome-brands-github: GitHub](https://github.com/cwida/duckpgq-extension){ .md-button target=_blank }
+{ .pgq-hero__actions }
+
+</div>
+<div class="pgq-hero__art">
+  <img src="assets/duckpgq-mark.png" alt="The DuckPGQ logo, a duck drawn as a graph of vertices and edges">
+</div>
 </div>
 
 ## Install and Load DuckPGQ
@@ -73,20 +85,27 @@ hide:
 
 ## Key Features
 
-<div class="grid cards" markdown style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px;">
+<div class="grid cards pgq-features" markdown>
 
-- :material-database-search: **SQL/PGQ Standard**  
-  Supports graph pattern matching with SQL/PGQ, following the SQL:2023 standard.
-- :material-rocket-launch: **High Performance**  
-  Leverages DuckDB for efficient, in-process graph analytics.
-- :material-chart-bar: **Easy To Install**  
-  Seamlessly integrate with DuckDB through a simple setup process, requiring no dependencies.
-- :material-lock-open-variant-outline: **Open Source**  
-  Community-driven, extensible, and free to use.
+-   :material-database-search: **SQL/PGQ Standard**
+
+    Supports graph pattern matching with SQL/PGQ, following the SQL:2023 standard.
+
+-   :material-rocket-launch: **High Performance**
+
+    Leverages DuckDB for efficient, in-process graph analytics.
+
+-   :material-package-variant-closed: **Easy To Install**
+
+    Seamlessly integrate with DuckDB through a simple setup process, requiring no dependencies.
+
+-   :material-lock-open-variant-outline: **Open Source**
+
+    Community-driven, extensible, and free to use.
 
 </div>
 
-### Explore DuckPGQ Across Domains 
+## Explore DuckPGQ Across Domains
 
 === "Social Networks"
      
@@ -324,25 +343,65 @@ hide:
 
 
 
-<h2 class="team-header">Behind DuckPGQ</h2>
+## Documentation
 
-<div class="team-section">
-    <img src="assets/MK3_1748_square.JPG" alt="Daniel ten Wolde" class="team-photo">
-    <h2>Daniël ten Wolde</h2>
-     Lead Developer of DuckPGQ and PhD student at CWI specializing in graph analytics and database systems.
+<div class="grid cards pgq-links" markdown>
 
-    <div class="team-links">
-        <a href="https://github.com/Dtenwolde" target="_blank">GitHub</a>
-        <a href="https://bsky.app/profile/dtenwolde.bsky.social" target="_blank">Bluesky</a>
-        <a href="https://www.linkedin.com/in/dani%C3%ABl-ten-wolde/" target="_blank">LinkedIn</a>
-    </div>
+-   [:material-download-circle-outline: Loading DuckPGQ](documentation/loading.md)
+
+    Install and load the extension, and activate the SQL/PGQ syntax.
+
+-   [:material-graph-outline: SQL/PGQ](documentation/sql_pgq.md)
+
+    Load data, create a property graph and run a first query.
+
+-   [:material-vector-polyline: Pattern Matching](documentation/pattern_matching.md)
+
+    Element syntax, labels, edge directions, filters and optional edges.
+
+-   [:material-map-marker-path: Path-Finding](documentation/path_finding.md)
+
+    Shortest paths with `ANY SHORTEST`, quantifiers and the path functions.
+
+-   [:material-table-network: Property Graph](documentation/property_graph.md)
+
+    Create, describe, alter and drop property graphs over your tables.
+
+-   [:material-function-variant: Graph Functions](documentation/graph_functions.md)
+
+    PageRank, connected components, clustering coefficient and weighted shortest paths.
+
+-   [:material-console-line: Pragmas](documentation/pragma.md)
+
+    List the property graphs and create vertex tables from edge tables.
+
+-   [:material-tune-variant: Settings](documentation/settings.md)
+
+    Switches for the query optimizations, and how memory is accounted for.
+
 </div>
 
+## Behind DuckPGQ
 
+<div class="pgq-team" markdown>
+<img src="assets/MK3_1748_square.JPG" alt="Daniël ten Wolde" class="pgq-team__photo">
+<div class="pgq-team__body" markdown>
 
+Daniël ten Wolde
+{ .pgq-team__name }
 
-## WIP Disclaimer
+Lead Developer of DuckPGQ and PhD student at CWI specializing in graph analytics and database systems.
 
-DuckPGQ is currently a **research project** and still a **work in progress**. While we encourage you to explore and experiment with it, please be aware that there may be **bugs**, incomplete features, or unexpected behaviour.
+[:fontawesome-brands-github: GitHub](https://github.com/Dtenwolde){ target=_blank }
+[:fontawesome-brands-bluesky: Bluesky](https://bsky.app/profile/dtenwolde.bsky.social){ target=_blank }
+[:fontawesome-brands-linkedin: LinkedIn](https://www.linkedin.com/in/dani%C3%ABl-ten-wolde/){ target=_blank }
+{ .pgq-team__links }
 
-We greatly appreciate any feedback or bug reports that help us improve and evolve the extension. Feel free to share your experiences!
+</div>
+</div>
+
+!!! warning "Work in progress"
+    DuckPGQ is currently a **research project** and still a **work in progress**. While we encourage you to explore and experiment with it, please be aware that there may be **bugs**, incomplete features, or unexpected behaviour.
+
+    We greatly appreciate any feedback or bug reports that help us improve and evolve the extension. Feel free to share your experiences!
+
