@@ -747,24 +747,29 @@
   }
 }
 
-/* Feature cards: an icon in a tinted tile above the text. Four in a row, then
-   two by two, so that the fourth card is never left on a row of its own. */
-.md-typeset .pgq-features {
+/* The feature cards and the documentation link cards come in fours and
+   eights: four in a row, then two, then one, so that no row is left with a
+   single card. */
+.md-typeset .pgq-features,
+.md-typeset .pgq-links {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 @media screen and (max-width: 59.984375em) {
-  .md-typeset .pgq-features {
+  .md-typeset .pgq-features,
+  .md-typeset .pgq-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media screen and (max-width: 29.984375em) {
-  .md-typeset .pgq-features {
+  .md-typeset .pgq-features,
+  .md-typeset .pgq-links {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
+/* Feature cards: an icon in a tinted tile above the text. */
 
 .md-typeset .pgq-features > ul > li > p:first-child {
   font-size: 0.82rem;

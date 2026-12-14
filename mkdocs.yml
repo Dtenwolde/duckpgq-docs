@@ -36,6 +36,9 @@ nav:
     - Getting started:
       - Loading DuckPGQ: documentation/loading.md
       - SQL/PGQ: documentation/sql_pgq.md
+    - Querying graphs:
+      - Pattern Matching: documentation/pattern_matching.md
+      - Path-Finding: documentation/path_finding.md
     - Reference:
       - Property Graph: documentation/property_graph.md
       - Graph Functions: documentation/graph_functions.md

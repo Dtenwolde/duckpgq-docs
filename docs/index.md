@@ -353,7 +353,15 @@ Leveraging the power of DuckDB to bring high-performance, SQL-based graph query 
 
 -   [:material-graph-outline: SQL/PGQ](documentation/sql_pgq.md)
 
-    Pattern matching and path-finding with `GRAPH_TABLE` and `MATCH`.
+    Load data, create a property graph and run a first query.
+
+-   [:material-vector-polyline: Pattern Matching](documentation/pattern_matching.md)
+
+    Element syntax, labels, edge directions, filters and optional edges.
+
+-   [:material-map-marker-path: Path-Finding](documentation/path_finding.md)
+
+    Shortest paths with `ANY SHORTEST`, quantifiers and the path functions.
 
 -   [:material-table-network: Property Graph](documentation/property_graph.md)
 
