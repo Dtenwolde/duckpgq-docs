@@ -40,6 +40,15 @@ Output:
 ### Notes
 - This pragma internally runs:
 `SELECT DISTINCT property_graph FROM __duckpgq_internal;`
+- On a database in which no property graph was ever created, `__duckpgq_internal` does not exist, and the pragma returns an empty result without creating it:
+
+```sql { .yaml .no-copy }
+┌────────────────┐
+│ property_graph │
+│    varchar     │
+└────────────────┘
+      0 rows
+```
 
 
 ## create_vertex_table

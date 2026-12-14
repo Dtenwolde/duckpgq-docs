@@ -4,6 +4,8 @@
 
 The first step in using SQL/PGQ is creating a property graph as a layer on top of your data. Property graphs are stored in the database, so they persist across sessions when you use a database file, and they are shared between connections. Like a view, a property graph does not copy any data: queries always read the current contents of the underlying tables.
 
+The definitions are kept in a table named `__duckpgq_internal`. DuckPGQ creates it on the first `CREATE PROPERTY GRAPH` or `ALTER PROPERTY GRAPH` in a database, and no other statement writes it: loading DuckPGQ and running queries, `DESCRIBE PROPERTY GRAPH`, `DROP PROPERTY GRAPH IF EXISTS` or [`PRAGMA show_property_graphs`](pragma.md#show_property_graphs) on a database without property graphs leave the database file unchanged. A `CREATE PROPERTY GRAPH` that fails its checks can still leave the empty table behind.
+
 !!! warning "Property graphs over attached databases"
     The definition of a property graph is stored in the database DuckDB was started with, even when you create the graph after `USE`-ing an attached database. A property graph defined on an attached database is therefore not saved in that database file. It is kept as long as the default database is: until the session ends for an in-memory database, or in the default database file otherwise.
 
