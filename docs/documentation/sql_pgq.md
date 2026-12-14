@@ -87,11 +87,115 @@ A `GRAPH_TABLE` can be used anywhere DuckDB accepts a table: in joins, subquerie
 
 ### Element syntax
 
-Each vertex `(a:Person)` and edge `[k:Knows]` consists of a variable name and an optional label:
+Each vertex `(a:Person)` and edge `[k:Knows]` consists of an optional variable name and an optional label:
 
-- The variable name (`a`, `k`) is required. Anonymous elements such as `(:Person)` or `[]` are not supported.
-- The label is written as `:label` or `IS label`, for example `(a IS Person)`. Labels are case-insensitive.
+- The variable name (`a`, `k`) is needed only to refer to the element elsewhere in the query. Anonymous elements such as `()`, `(:Person)`, `[]` and `[:Knows]` are allowed, and so are the short edge forms `->`, `<-`, `-` and `<->` for an edge without variable or label. Anonymous elements are left out of the columns returned without `COLUMNS` or with `COLUMNS (*)`.
+- The label is written as `:label` or `IS label`, for example `(a IS Person)`. Labels and variable names are case-insensitive, as identifiers are elsewhere in DuckDB.
+- Several labels can be combined with `|`: `(x:Student|University)` matches a vertex of either table, `-[e:Knows|StudyAt]->` an edge of either. A property that only some of the tables have is `NULL` for the others.
 - A `WHERE` clause inside the element filters that element, for example `(a:Person WHERE a.firstName = 'Jan')` or `[k:Knows WHERE k.creationDate > '2012-01-01']`.
+- A variable that occurs more than once in a `MATCH` denotes the same element. It only needs its label in one of the places.
+
+When an element has no label, DuckPGQ works out its table from the pattern, if exactly one table fits:
+
+- A vertex next to a labelled edge gets the vertex table that edge leads to; a vertex with no labelled edge next to it gets the only vertex table of the graph.
+- An edge gets the only edge table that connects the tables of its two vertices in the direction of the pattern.
+
+If no table or more than one fits, the query fails with an error that names the candidates, for example `Binder Error: Vertex pattern (b) has no label and property graph school has 2 vertex tables (Student, University); specify a label`.
+
+The examples in this section use a small graph of students and the universities they study at:
+
+```sql
+CREATE TABLE Student (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE University (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE know (src BIGINT, dst BIGINT, since INTEGER);
+CREATE TABLE studyAt (student_id BIGINT, university_id BIGINT);
+INSERT INTO Student VALUES (1, 'Ana'), (2, 'Ben'), (3, 'Cas'), (4, 'Dee');
+INSERT INTO University VALUES (10, 'UvA'), (11, 'VU');
+INSERT INTO know VALUES (1, 2, 2019), (2, 3, 2021), (3, 4, 2023), (1, 3, 2020);
+INSERT INTO studyAt VALUES (1, 10), (2, 11);
+
+CREATE PROPERTY GRAPH school
+VERTEX TABLES (Student, University)
+EDGE TABLES (
+  know SOURCE KEY (src) REFERENCES Student (id)
+       DESTINATION KEY (dst) REFERENCES Student (id)
+       LABEL Knows,
+  studyAt SOURCE KEY (student_id) REFERENCES Student (id)
+          DESTINATION KEY (university_id) REFERENCES University (id)
+          LABEL StudyAt
+);
+```
+
+The universities of the people Ana knows, without naming the person in between or the edges:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[:Knows]->()-[]->(u:University)
+  COLUMNS (u.name)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┐
+│  name   │
+│ varchar │
+├─────────┤
+│ VU      │
+└─────────┘
+```
+
+Everything Ana is connected to, with a label disjunction on the edge and on the vertex:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[e:Knows|StudyAt]->(b:Student|University)
+  COLUMNS (b.name, element_id(e) AS edge)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────────────────────────────┐
+│  name   │                 edge                  │
+│ varchar │ struct("label" varchar, rowid bigint) │
+├─────────┼───────────────────────────────────────┤
+│ Ben     │ {'label': Knows, 'rowid': 0}          │
+│ Cas     │ {'label': Knows, 'rowid': 3}          │
+│ UvA     │ {'label': StudyAt, 'rowid': 0}        │
+└─────────┴───────────────────────────────────────┘
+```
+
+A label disjunction cannot be used on a quantified edge, nor on an optional edge (`->?`) or the vertex after it.
+
+### Element identifiers and match numbers
+
+`element_id(x)` of a vertex or edge variable returns a `STRUCT(label VARCHAR, rowid BIGINT)`: the label of the element's table and the `rowid` of its row. It identifies the element in the graph, so two variables denote the same element exactly when their `element_id`s are equal, also across tables. It can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`.
+
+`matchnum()` in `COLUMNS` numbers the matches of the pattern, as a `BIGINT`. The numbers are unique but not consecutive when the pattern uses a label disjunction over several tables.
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (x:Student|University)
+  COLUMNS (x.name, element_id(x) AS id, matchnum() AS m)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────────────────────────────┬───────┐
+│  name   │                  id                   │   m   │
+│ varchar │ struct("label" varchar, rowid bigint) │ int64 │
+├─────────┼───────────────────────────────────────┼───────┤
+│ Ana     │ {'label': Student, 'rowid': 0}        │     1 │
+│ Ben     │ {'label': Student, 'rowid': 1}        │     3 │
+│ Cas     │ {'label': Student, 'rowid': 2}        │     5 │
+│ Dee     │ {'label': Student, 'rowid': 3}        │     7 │
+│ UvA     │ {'label': University, 'rowid': 0}     │     2 │
+│ VU      │ {'label': University, 'rowid': 1}     │     4 │
+└─────────┴───────────────────────────────────────┴───────┘
+```
+
+`element_id` is not available for the variable of a quantified edge, nor for an undirected edge `-[e]-`. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](#retrieving-the-path)).
 
 ### Edge directions
 
@@ -150,9 +254,43 @@ FROM GRAPH_TABLE (snb
 
 `COLUMNS` selects the columns returned by the `GRAPH_TABLE` and accepts any expression over the pattern variables, including aliases (`b.firstName AS friend`) and stars (`b.*`).
 
-The `COLUMNS` clause is optional. Without it, the columns of every vertex in the pattern are returned. Duplicate column names get a suffix, for example `firstName` and `firstName_1`.
+The `COLUMNS` clause is optional. Without it, the columns of every named vertex in the pattern are returned. Duplicate column names get a suffix, for example `firstName` and `firstName_1`.
 
-`OPTIONAL MATCH` is currently not supported but will be in a future update.
+A property that has been given a name of its own in the property graph (`PROPERTIES (name AS uni_name)`) is referred to by that name, and a property without its element variable (`uni_name` instead of `u.uni_name`) is accepted when only one element of the pattern has it. See [Properties](property_graph.md#properties).
+
+### Optional edges
+
+An edge followed by `?` is optional: rows for which no such edge exists are kept, with `NULL` for the edge and for the vertex after it, like a `LEFT JOIN`. With the `school` graph from [Element syntax](#element-syntax), every student with the university they study at, if any:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (s:Student)-[sa:StudyAt]->?(u:University)
+  COLUMNS (s.name AS student, u.name AS university)
+)
+ORDER BY student;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────────┐
+│ student │ university │
+│ varchar │  varchar   │
+├─────────┼────────────┤
+│ Ana     │ UvA        │
+│ Ben     │ VU         │
+│ Cas     │ NULL       │
+│ Dee     │ NULL       │
+└─────────┴────────────┘
+```
+
+An element-local `WHERE` in the optional part restricts what is matched without removing rows: with `->?(u:University WHERE u.name = 'UvA')`, Ben is still returned, with `NULL` as university. The `WHERE` after the pattern filters the result as usual, so `WHERE u.id IS NULL` returns only the students without a university.
+
+The limits of optional edges:
+
+- The optional edge must be the last edge of its path pattern. Several optional edges from one vertex are written as separate patterns: `MATCH (s:Student)-[sa:StudyAt]->?(u:University), (s:Student)-[w:WorksAt]->?(c:Company)`.
+- The variables of the optional edge and of the vertex after it cannot occur anywhere else in the `MATCH`.
+- An optional edge cannot be part of a path that has a path variable (`p = ...`).
+
+`?` makes an edge optional only when it follows the edge directly; the quantifier `{0,1}` is not optional in this sense (see [Quantifiers](#quantifiers)). `OPTIONAL MATCH` is not supported.
 
 ## Path-finding
 Another significant feature of SQL/PGQ is the introduction of a more concise syntax for path-finding within a query. This enables us to find the shortest path length between any pairs of nodes in the graph.
@@ -197,7 +335,6 @@ The supported quantifiers are:
 |------------|-------------|-------------|
 | `*`        | 0           | none        |
 | `+`        | 1           | none        |
-| `?`        | 0           | 1           |
 | `{n}`      | `n`         | `n`         |
 | `{n,m}`    | `n`         | `m`         |
 | `{n,}`     | `n`         | none        |
@@ -205,29 +342,54 @@ The supported quantifiers are:
 
 Quantifiers can be used on edges with any direction, for example `-[k:Knows]-*` to search the graph as undirected.
 
-A lower bound of 0 also matches the source vertex itself as a path of length 0. Quantifiers with an upper bound of 1 (`?`, `{0,1}`, `{,1}`) currently match only paths of length 1.
+A lower bound of 0 also matches the source vertex itself as a path of length 0, and `{0,0}` matches only that: the vertices on both sides are the same, and the path has length 0 and no edges. Quantifiers with an upper bound of 1 (`{0,1}`, `{,1}`) currently match only paths of length 1. The `?` after an edge is not a quantifier but makes the edge [optional](#optional-edges).
 
-DuckPGQ returns one row for each pair of matched source and destination vertices, and the bounds apply to the length of the shortest path between them. For example, with `{2,3}` a pair is returned if its shortest path has length 2 or 3:
+DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
 
 ```sql
-FROM GRAPH_TABLE (snb
-    MATCH p = ANY SHORTEST (a:Person WHERE a.firstName = 'Jan')-[k:knows]->{2,3}(b:Person)
-    COLUMNS (b.firstName, path_length(p) AS length)
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows]->{2,3}(b:Student)
+    COLUMNS (b.name, path_length(p) AS length, vertices(p))
   )
-ORDER BY firstName, length
-LIMIT 3;
+ORDER BY name;
 ```
 
 ```sql { .yaml .no-copy }
-┌─────────────┬────────┐
-│  firstName  │ length │
-│   varchar   │ int64  │
-├─────────────┼────────┤
-│ Abdul Haris │      3 │
-│ Aleksandr   │      2 │
-│ Alexei      │      2 │
-└─────────────┴────────┘
+┌─────────┬────────┬─────────────┐
+│  name   │ length │ vertices(p) │
+│ varchar │ int64  │   int64[]   │
+├─────────┼────────┼─────────────┤
+│ Cas     │      2 │ [0, 1, 2]   │
+│ Dee     │      2 │ [0, 2, 3]   │
+└─────────┴────────┴─────────────┘
 ```
+
+A `WHERE` inside a quantified edge applies to every edge of the path. It can only refer to the properties of that edge. The people Ana reaches through friendships made in 2020 or later:
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows WHERE k.since >= 2020]->+(b:Student)
+    COLUMNS (b.name, path_length(p) AS length)
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────┐
+│  name   │ length │
+│ varchar │ int64  │
+├─────────┼────────┤
+│ Cas     │      1 │
+│ Dee     │      2 │
+└─────────┴────────┘
+```
+
+A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
+
+The limits of quantified edges:
+
+- A label disjunction (`-[e:A|B]->*`) and the both-directions edge `<-[]->` cannot be quantified.
+- With `ANY SHORTEST`, a pattern with two quantified edges returns one row per intermediate vertex rather than one per pair of endpoints.
 
 A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, since otherwise the number of results could be infinite.
 
@@ -286,5 +448,6 @@ To turn the `rowid`'s back into rows, `unnest` the list and join it with the ver
 ## Views and prepared statements
 
 - `GRAPH_TABLE` queries can be prepared, with SQL `PREPARE` or through the prepared statements of a client API, and can take parameters such as `(a:Person WHERE a.id = $1)`.
-- `CREATE PROPERTY GRAPH` and the other property graph statements cannot be prepared.
+- `CREATE PROPERTY GRAPH` and the other property graph statements cannot be prepared with SQL `PREPARE` (`Parser Error: EXTENSION_STATEMENT is not a preparable statement`), but they can through the prepared statements of a client API.
+- A `GRAPH_TABLE` query can also be run through DuckDB's `query()` table function, for example `FROM query('FROM GRAPH_TABLE (school MATCH (a:Student) COLUMNS (a.name))')`.
 - Views over a `GRAPH_TABLE` can only be created in an in-memory database. In a file-backed database, `CREATE VIEW` fails with `Cannot serialize a table function with process-local bind input`. Queries that read the view also need the grammar to be active.
