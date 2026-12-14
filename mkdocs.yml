@@ -35,6 +35,8 @@ nav:
     - Loading DuckPGQ: documentation/loading.md
     - Building DuckPGQ: documentation/building_duckpgq.md
     - Contribution & Setup Guide: documentation/contribution_guide.md
+  - Guides:
+    - GraphRAG with vss: guides/graphrag.md
   - Resources:
     - Publications: resources/publications.md
 
