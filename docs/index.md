@@ -369,7 +369,7 @@ Leveraging the power of DuckDB to bring high-performance, SQL-based graph query 
 
 -   [:material-function-variant: Graph Functions](documentation/graph_functions.md)
 
-    PageRank, connected components, clustering coefficient and weighted shortest paths.
+    PageRank, connected components, clustering coefficient, community detection and weighted shortest paths.
 
 -   [:material-console-line: Pragmas](documentation/pragma.md)
 
