@@ -390,6 +390,12 @@ Binder Error: Property graph social_graph does not exist
 
 The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
 
+The graph name and the labels, and the weight property of `dijkstra`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
+
+```text
+Invalid Input Error: pagerank: the property graph name must not be NULL
+```
+
 !!! note "Arguments as string literals"
     Earlier versions of these docs passed the arguments as bare identifiers, for example `pagerank(snb, Person, Knows)`.
     DuckDB v2.0 deprecates this and prints a warning, so pass the names as string literals instead.
