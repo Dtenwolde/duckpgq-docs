@@ -9,6 +9,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Strongly Connected Component
 - PageRank
 - Weighted shortest paths from one source (Dijkstra)
+- K-hop neighborhood (ego network) of one source
 - Graph Coloring
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
@@ -138,7 +139,7 @@ FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge l
 
 The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component.
 
-The examples of this section and the next two use a small graph of roads between cities:
+The examples of this section and the next three use a small graph of roads between cities:
 
 ```sql
 CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
@@ -210,6 +211,42 @@ ORDER BY d.distance, c.name;
 ```
 
 Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+
+## K-hop neighborhood
+
+The `k_hop_neighborhood` function returns the ego network of one node: every node that the source reaches over at most `k` edges, the source included.
+
+```sql
+SELECT *
+FROM k_hop_neighborhood('<property graph>', '<vertex label>', '<edge label>', <source key>, <k>);
+```
+
+- `<source key>`: the value of the vertex table's key of the source node (e.g., `2`), not its `rowid`.
+- `<k>`: the largest number of edges a path may have; `0` returns only the source.
+
+The query returns the **primary key** of the vertex table and **hops**, a `BIGINT`: the number of edges on a shortest path from the source. Nodes further away than `k` are not in the result. Edges are followed in their direction. The cities within two roads of Utrecht in the road graph above:
+
+```sql
+SELECT c.name, n.hops
+FROM k_hop_neighborhood('roads', 'City', 'Road', 2, 2) n
+JOIN City c ON c.id = n.id
+ORDER BY n.hops, c.name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────┐
+│   name    │ hops  │
+│  varchar  │ int64 │
+├───────────┼───────┤
+│ Utrecht   │     0 │
+│ Arnhem    │     1 │
+│ Amsterdam │     2 │
+└───────────┴───────┘
+```
+
+Zwolle and Groningen are also reachable from Utrecht, but only over three or more roads. A source key that matches no node is an error (`k_hop_neighborhood: the source vertex does not exist`), as are a `NULL` source and a `NULL` or negative `k`.
+
+The function returns the nodes of the ego network, not its edges. To get the edges between them, join the edge table with the result on both its source and its destination key.
 
 ## Graph Coloring
 
