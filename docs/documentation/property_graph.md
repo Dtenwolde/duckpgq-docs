@@ -315,6 +315,26 @@ Vertex and edge tables can be qualified with a schema or an attached database, f
 
 Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `ALTER`, `DROP`, `DESCRIBE` or `SUMMARIZE`, has to match the catalog and schema the graph was created in.
 
+The catalog of a graph is the current name of its database, not the name the database had when the graph was created. After you copy or rename the database file, or move it with `EXPORT DATABASE` and `IMPORT DATABASE`, the graph is found under the new name. For a graph created in `first.db`, exported and imported into `second.db`:
+
+```sql
+EXPORT DATABASE 'export_dir';
+-- start DuckDB with second.db and load DuckPGQ
+IMPORT DATABASE 'export_dir';
+SELECT count(*) FROM GRAPH_TABLE (second.main.g MATCH (p:Person) COLUMNS (p.id));
+```
+
+```sql { .yaml .no-copy }
+┌──────────────┐
+│ count_star() │
+│    int64     │
+├──────────────┤
+│            2 │
+└──────────────┘
+```
+
+`DESCRIBE PROPERTY GRAPH g` reports `second` as `property_graph_catalog`, and the old name no longer resolves: `first.main.g` fails with `Property graph "first".main.g does not exist`. A graph created on another attached database, as in `CREATE PROPERTY GRAPH other.main.og ...`, keeps that database's name. A graph defined with an earlier version of DuckPGQ keeps the name of the database it was created in until it is written again, with `ALTER PROPERTY GRAPH` or by dropping and creating it.
+
 Temporary property graphs (`CREATE TEMPORARY PROPERTY GRAPH`) are not supported.
 
 ## DESCRIBE
