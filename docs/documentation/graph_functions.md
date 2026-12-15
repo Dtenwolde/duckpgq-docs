@@ -10,6 +10,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - PageRank
 - Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
+- Graph Coloring
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -40,6 +41,34 @@ CREATE PROPERTY GRAPH snb
       LABEL Knows
   );
 ```
+
+## Vertex and edge tables
+
+Each graph function runs on one vertex table, so the edge table has to connect that vertex table to itself: both its `SOURCE KEY` and its `DESTINATION KEY` must reference the vertex table of the `<vertex label>`. An edge table between two different vertex tables is refused when the query is bound, with an error that names the edge table and the end that references another table. For example, in a graph where `StudyAt` goes from `Student` to `University`:
+
+```sql
+CREATE TABLE Student (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Student VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy');
+CREATE TABLE University (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO University VALUES (1, 'Delft'), (2, 'Leiden');
+CREATE TABLE StudyAt (student_id INTEGER, university_id INTEGER);
+INSERT INTO StudyAt VALUES (1, 1), (2, 1), (3, 2);
+
+CREATE PROPERTY GRAPH campus
+  VERTEX TABLES (Student, University)
+  EDGE TABLES (
+    StudyAt SOURCE KEY (student_id) REFERENCES Student (id)
+            DESTINATION KEY (university_id) REFERENCES University (id)
+  );
+
+FROM pagerank('campus', 'Student', 'StudyAt');
+```
+
+```text
+Binder Error: Edge table StudyAt has destination table University, expected Student
+```
+
+With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
 ## Local Clustering Coefficient
 
@@ -108,9 +137,9 @@ SELECT *
 FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge label>');
 ```
 
-The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component. The edge table must connect the vertex table to itself.
+The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component.
 
-The examples of this section and the next use a small graph of roads between cities:
+The examples of this section and the next two use a small graph of roads between cities:
 
 ```sql
 CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
@@ -181,7 +210,42 @@ ORDER BY d.distance, c.name;
 └───────────┴──────────┘
 ```
 
-Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. The edge table must connect the vertex table to itself.
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+
+## Graph Coloring
+
+The `graph_coloring` function gives every node a color such that no two nodes joined by an edge have the same color. This is useful for scheduling and partitioning: nodes of one color share no edge, so they can, for example, be processed at the same time without conflicts.
+
+```sql
+SELECT *
+FROM graph_coloring('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and a **color**, a `BIGINT` numbered from 0. The colors of the road graph above:
+
+```sql
+SELECT c.name, g.color
+FROM graph_coloring('roads', 'City', 'Road') g
+JOIN City c ON c.id = g.id
+ORDER BY c.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────┐
+│   name    │ color │
+│  varchar  │ int64 │
+├───────────┼───────┤
+│ Amsterdam │     0 │
+│ Utrecht   │     2 │
+│ Arnhem    │     1 │
+│ Zwolle    │     2 │
+│ Groningen │     0 │
+└───────────┴───────┘
+```
+
+The colors are assigned greedily in largest-first (Welsh–Powell) order: nodes are visited by decreasing number of neighbors, and each gets the smallest color that none of its already colored neighbors has. A node with `d` neighbors therefore gets a color of at most `d`, and at most the maximum number of neighbors plus one colors are used. This is a heuristic: it is fast, but it does not always find the smallest possible number of colors. The result is the same on every run and for every thread count.
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. The edge table must connect the vertex table to itself.
 
 ## PageRank
 
@@ -205,12 +269,45 @@ The query returns a result with two columns:
 
 This calculation assumes a directed edge table.
 The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
+The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes.
 
 Example query:
 
 ```sql
 SELECT *
 FROM pagerank('snb', 'Person', 'Knows');
+```
+
+A complete example on four pages, where page 4 has no outgoing links:
+
+```sql
+CREATE TABLE Page (id INTEGER PRIMARY KEY);
+INSERT INTO Page VALUES (1), (2), (3), (4);
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 2), (2, 3), (3, 1), (1, 4);
+
+CREATE PROPERTY GRAPH web
+  VERTEX TABLES (Page)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Page (id)
+         DESTINATION KEY (dst) REFERENCES Page (id)
+  );
+
+SELECT id, round(pagerank, 4) AS pagerank
+FROM pagerank('web', 'Page', 'Link')
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.3079 │
+│     2 │   0.2138 │
+│     3 │   0.2646 │
+│     4 │   0.2138 │
+└───────┴──────────┘
 ```
 
 ## Community Detection (Leiden)
@@ -304,15 +401,48 @@ ORDER BY id;
 │  id   │ pagerank_knows │ pagerank_follows │ lcc_knows │
 │ int32 │     double     │      double      │   float   │
 ├───────┼────────────────┼──────────────────┼───────────┤
-│     1 │         0.2136 │           0.3212 │    0.3333 │
-│     2 │         0.1191 │           0.0482 │    0.6667 │
-│     3 │         0.1697 │           0.0891 │    0.6667 │
-│     4 │         0.2231 │           0.3212 │    0.3333 │
-│     5 │          0.218 │           0.1239 │       0.0 │
+│     1 │         0.2264 │           0.3554 │    0.3333 │
+│     2 │         0.1262 │           0.0533 │    0.6667 │
+│     3 │         0.1799 │           0.0986 │    0.6667 │
+│     4 │         0.2365 │           0.3554 │    0.3333 │
+│     5 │          0.231 │           0.1372 │       0.0 │
 └───────┴────────────────┴──────────────────┴───────────┘
 ```
 
 Each column holds the same values as the function called on its own. Every call builds its own in-memory representation of the graph, also when two calls use the same edge table, so a query with several calls over a large graph needs memory for each of them.
+
+## Naming the Graph
+
+The first argument of every graph function is the name of the property graph, written as it would be in SQL. Case does not matter, and the name can be qualified with a schema or an attached database, as in [`GRAPH_TABLE`](property_graph.md#qualified-names). With the `social` graph from the previous section:
+
+```sql
+SELECT *
+FROM weakly_connected_component('memory.main.Social', 'Person', 'Follows')
+ORDER BY id;
+```
+
+```text
+┌───────┬─────────────┐
+│  id   │ componentId │
+│ int32 │    int64    │
+├───────┼─────────────┤
+│     1 │           3 │
+│     2 │           4 │
+│     3 │           4 │
+│     4 │           3 │
+│     5 │           4 │
+└───────┴─────────────┘
+```
+
+Because the name is read as SQL, a dot separates its parts. A graph whose name itself contains a dot, created as `CREATE PROPERTY GRAPH "my.graph" ...`, is passed with its double quotes: `pagerank('"my.graph"', ...)`.
+
+A graph that does not exist, or does not exist in the schema that is named, is a binder error:
+
+```text
+Binder Error: Property graph social_graph does not exist
+```
+
+The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
 
 !!! note "Arguments as string literals"
     Earlier versions of these docs passed the arguments as bare identifiers, for example `pagerank(snb, Person, Knows)`.
