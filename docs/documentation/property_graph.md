@@ -96,6 +96,42 @@ The key and the columns it references must have the same number of columns. Othe
 Invalid Error: The DESTINATION KEY of edge table books has 1 column(s) (carrier), but REFERENCES Flight lists 2 column(s) (carrier, number)
 ```
 
+An edge connects the vertices whose key matches it on all columns, also in path-finding (`->+`, `{n,m}`, `ANY SHORTEST`) and in the [graph functions](graph_functions.md). In the following graph a station is identified by its line and stop:
+
+```sql
+CREATE TABLE Station (line VARCHAR, stop INTEGER, name VARCHAR);
+INSERT INTO Station VALUES ('A', 1, 'Central'), ('A', 2, 'Harbour'), ('B', 1, 'Museum'), ('B', 2, 'Park');
+CREATE TABLE Track (from_line VARCHAR, from_stop INTEGER, to_line VARCHAR, to_stop INTEGER);
+INSERT INTO Track VALUES ('A', 1, 'A', 2), ('A', 2, 'B', 2), ('B', 1, 'B', 2);
+
+CREATE PROPERTY GRAPH metro
+VERTEX TABLES (Station)
+EDGE TABLES (
+  Track SOURCE KEY (from_line, from_stop) REFERENCES Station (line, stop)
+        DESTINATION KEY (to_line, to_stop) REFERENCES Station (line, stop)
+);
+
+FROM GRAPH_TABLE (metro
+  MATCH p = ANY SHORTEST (a:Station WHERE a.name = 'Central')-[t:Track]->+(b:Station)
+  COLUMNS (b.name, path_length(p) AS hops)
+) ORDER BY hops;
+```
+```sql { .yaml .no-copy }
+┌─────────┬───────┐
+│  name   │ hops  │
+│ varchar │ int64 │
+├─────────┼───────┤
+│ Harbour │     1 │
+│ Park    │     2 │
+└─────────┴───────┘
+```
+
+Some parts of DuckPGQ still use only the first key column:
+
+- The graph functions name each vertex in their result by the first column of its key, so two vertices can share a name there: `weakly_connected_component('metro', 'Station', 'Track')` returns the rows `A` and `B` twice each.
+- `dijkstra` takes its source as a single value and looks it up in the first key column.
+- A single undirected edge, `(a)-[t]-(b)`, reverses only the first column of the key, so it returns wrong pairs. Write the two directions as `(a)-[t]->(b)` and `(a)<-[t]-(b)` instead.
+
 ### Edges must reference existing vertices
 
 When creating a property graph, DuckPGQ checks that the source and destination key of every edge row references an existing row in the vertex table. If not, the statement fails and the property graph is not created:
