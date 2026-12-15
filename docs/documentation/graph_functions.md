@@ -9,6 +9,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Strongly Connected Component
 - PageRank
 - Weighted shortest paths from one source (Dijkstra)
+- Graph Coloring
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -109,7 +110,7 @@ FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge l
 
 The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component. The edge table must connect the vertex table to itself.
 
-The examples of this section and the next use a small graph of roads between cities:
+The examples of this section and the next two use a small graph of roads between cities:
 
 ```sql
 CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
@@ -181,6 +182,41 @@ ORDER BY d.distance, c.name;
 ```
 
 Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. The edge table must connect the vertex table to itself.
+
+## Graph Coloring
+
+The `graph_coloring` function gives every node a color such that no two nodes joined by an edge have the same color. This is useful for scheduling and partitioning: nodes of one color share no edge, so they can, for example, be processed at the same time without conflicts.
+
+```sql
+SELECT *
+FROM graph_coloring('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and a **color**, a `BIGINT` numbered from 0. The colors of the road graph above:
+
+```sql
+SELECT c.name, g.color
+FROM graph_coloring('roads', 'City', 'Road') g
+JOIN City c ON c.id = g.id
+ORDER BY c.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────┐
+│   name    │ color │
+│  varchar  │ int64 │
+├───────────┼───────┤
+│ Amsterdam │     0 │
+│ Utrecht   │     2 │
+│ Arnhem    │     1 │
+│ Zwolle    │     2 │
+│ Groningen │     0 │
+└───────────┴───────┘
+```
+
+The colors are assigned greedily in largest-first (Welsh–Powell) order: nodes are visited by decreasing number of neighbors, and each gets the smallest color that none of its already colored neighbors has. A node with `d` neighbors therefore gets a color of at most `d`, and at most the maximum number of neighbors plus one colors are used. This is a heuristic: it is fast, but it does not always find the smallest possible number of colors. The result is the same on every run and for every thread count.
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. The edge table must connect the vertex table to itself.
 
 ## PageRank
 
