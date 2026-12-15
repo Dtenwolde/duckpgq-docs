@@ -240,12 +240,45 @@ The query returns a result with two columns:
 
 This calculation assumes a directed edge table.
 The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
+The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes.
 
 Example query:
 
 ```sql
 SELECT *
 FROM pagerank('snb', 'Person', 'Knows');
+```
+
+A complete example on four pages, where page 4 has no outgoing links:
+
+```sql
+CREATE TABLE Page (id INTEGER PRIMARY KEY);
+INSERT INTO Page VALUES (1), (2), (3), (4);
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 2), (2, 3), (3, 1), (1, 4);
+
+CREATE PROPERTY GRAPH web
+  VERTEX TABLES (Page)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Page (id)
+         DESTINATION KEY (dst) REFERENCES Page (id)
+  );
+
+SELECT id, round(pagerank, 4) AS pagerank
+FROM pagerank('web', 'Page', 'Link')
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.3079 │
+│     2 │   0.2138 │
+│     3 │   0.2646 │
+│     4 │   0.2138 │
+└───────┴──────────┘
 ```
 
 ## Combining Graph Functions
@@ -286,11 +319,11 @@ ORDER BY id;
 │  id   │ pagerank_knows │ pagerank_follows │ lcc_knows │
 │ int32 │     double     │      double      │   float   │
 ├───────┼────────────────┼──────────────────┼───────────┤
-│     1 │         0.2136 │           0.3212 │    0.3333 │
-│     2 │         0.1191 │           0.0482 │    0.6667 │
-│     3 │         0.1697 │           0.0891 │    0.6667 │
-│     4 │         0.2231 │           0.3212 │    0.3333 │
-│     5 │          0.218 │           0.1239 │       0.0 │
+│     1 │         0.2264 │           0.3554 │    0.3333 │
+│     2 │         0.1262 │           0.0533 │    0.6667 │
+│     3 │         0.1799 │           0.0986 │    0.6667 │
+│     4 │         0.2365 │           0.3554 │    0.3333 │
+│     5 │          0.231 │           0.1372 │       0.0 │
 └───────┴────────────────┴──────────────────┴───────────┘
 ```
 
