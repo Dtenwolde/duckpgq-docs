@@ -274,6 +274,63 @@ The `COLUMNS` clause is optional. Without it, the columns of every named vertex 
 
 A property that has been given a name of its own in the property graph (`PROPERTIES (name AS uni_name)`) is referred to by that name, and a property without its element variable (`uni_name` instead of `u.uni_name`) is accepted when only one element of the pattern has it. See [Properties](property_graph.md#properties).
 
+### Whole elements
+
+A vertex or edge variable on its own stands for the whole element: a `STRUCT` with every column of the element's table, named after the variable or its alias. With the `school` graph from [Element syntax](#element-syntax):
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[k:Knows]->(b:Student)
+  COLUMNS (b, k AS edge)
+)
+ORDER BY b.name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────────────────────────────┬───────────────────────────────────────────────┐
+│                 b                 │                     edge                      │
+│ struct(id bigint, "name" varchar) │ struct(src bigint, dst bigint, since integer) │
+├───────────────────────────────────┼───────────────────────────────────────────────┤
+│ {'id': 2, 'name': Ben}            │ {'src': 1, 'dst': 2, 'since': 2019}           │
+│ {'id': 3, 'name': Cas}            │ {'src': 1, 'dst': 3, 'since': 2020}           │
+└───────────────────────────────────┴───────────────────────────────────────────────┘
+```
+
+The variable means the element wherever it occurs in the `MATCH`: in `COLUMNS`, inside functions and aggregates, and in the `WHERE` after the pattern or inside an element, so `WHERE a <> b` compares two whole vertices. This holds also when a table of the pattern has a column with the same name as the variable; that column is then written with its own element variable. Here the edge table `likes` has columns `a` and `b`:
+
+```sql
+CREATE TABLE Thing (name VARCHAR PRIMARY KEY, x INTEGER);
+CREATE TABLE likes (src VARCHAR, dst VARCHAR, a VARCHAR, b VARCHAR);
+INSERT INTO Thing VALUES ('p', 1), ('q', 2);
+INSERT INTO likes VALUES ('p', 'q', 'p', 'q');
+CREATE PROPERTY GRAPH things
+VERTEX TABLES (Thing)
+EDGE TABLES (likes SOURCE KEY (src) REFERENCES Thing (name)
+                   DESTINATION KEY (dst) REFERENCES Thing (name) LABEL likes);
+
+FROM GRAPH_TABLE (things
+  MATCH (a:Thing)-[l:likes]->(b:Thing)
+  COLUMNS (a, b, l.a)
+);
+```
+
+```sql { .yaml .no-copy }
+┌───────────────────────────────────┬───────────────────────────────────┬─────────┐
+│                 a                 │                 b                 │   a_1   │
+│ struct("name" varchar, x integer) │ struct("name" varchar, x integer) │ varchar │
+├───────────────────────────────────┼───────────────────────────────────┼─────────┤
+│ {'name': p, 'x': 1}               │ {'name': q, 'x': 2}               │ p       │
+└───────────────────────────────────┴───────────────────────────────────┴─────────┘
+```
+
+The limits:
+
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
+- A path variable with the same name as an element variable means the path.
+- Inside a lambda, a parameter with the same name as an element variable hides the element.
+- A whole undirected edge `-[e]-` has the columns of the edge table with the values of the edge as it is traversed, the same that `e.src` and `e.dst` return.
+- On the unmatched side of an optional edge the element is a struct whose fields are all `NULL`, not `NULL` itself (see [Optional edges](#optional-edges)).
+
 ## Optional edges
 
 An edge followed by `?` is optional: rows for which no such edge exists are kept, with `NULL` for the edge and for the vertex after it, like a `LEFT JOIN`. With the `school` graph from [Element syntax](#element-syntax), every student with the university they study at, if any:
@@ -298,7 +355,7 @@ ORDER BY student;
 └─────────┴────────────┘
 ```
 
-An element-local `WHERE` in the optional part restricts what is matched without removing rows: with `->?(u:University WHERE u.name = 'UvA')`, Ben is still returned, with `NULL` as university. The `WHERE` after the pattern filters the result as usual, so `WHERE u.id IS NULL` returns only the students without a university.
+An element-local `WHERE` in the optional part restricts what is matched without removing rows: with `->?(u:University WHERE u.name = 'UvA')`, Ben is still returned, with `NULL` as university. The `WHERE` after the pattern filters the result as usual, so `WHERE u.id IS NULL` returns only the students without a university. Test a property rather than the whole element: for a student without a university, `u` on its own is `{'id': NULL, 'name': NULL}`, which is not `NULL`.
 
 The limits of optional edges:
 
