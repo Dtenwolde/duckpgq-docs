@@ -47,6 +47,8 @@ The supported quantifiers are:
 | `{n,}`     | `n`         | none        |
 | `{,m}`     | 0           | `m`         |
 
+The bounds `n` and `m` are unsigned integer literals. A decimal or float bound such as `{1.5}` is rejected with an error that quotes it, for example `Parser Error: Quantifier bound must be an unsigned integer, got 1.5`.
+
 Quantifiers can be used on edges with any direction, for example `-[k:Knows]-*` to search the graph as undirected.
 
 A lower bound of 0 also matches the source vertex itself as a path of length 0, and `{0,0}` matches only that: the vertices on both sides are the same, and the path has length 0 and no edges. Quantifiers with an upper bound of 1 (`{0,1}`, `{,1}`) currently match only paths of length 1. The `?` after an edge is not a quantifier but makes the edge [optional](pattern_matching.md#optional-edges).
