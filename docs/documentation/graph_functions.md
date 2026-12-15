@@ -41,6 +41,34 @@ CREATE PROPERTY GRAPH snb
   );
 ```
 
+## Vertex and edge tables
+
+Each graph function runs on one vertex table, so the edge table has to connect that vertex table to itself: both its `SOURCE KEY` and its `DESTINATION KEY` must reference the vertex table of the `<vertex label>`. An edge table between two different vertex tables is refused when the query is bound, with an error that names the edge table and the end that references another table. For example, in a graph where `StudyAt` goes from `Student` to `University`:
+
+```sql
+CREATE TABLE Student (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Student VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy');
+CREATE TABLE University (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO University VALUES (1, 'Delft'), (2, 'Leiden');
+CREATE TABLE StudyAt (student_id INTEGER, university_id INTEGER);
+INSERT INTO StudyAt VALUES (1, 1), (2, 1), (3, 2);
+
+CREATE PROPERTY GRAPH campus
+  VERTEX TABLES (Student, University)
+  EDGE TABLES (
+    StudyAt SOURCE KEY (student_id) REFERENCES Student (id)
+            DESTINATION KEY (university_id) REFERENCES University (id)
+  );
+
+FROM pagerank('campus', 'Student', 'StudyAt');
+```
+
+```text
+Binder Error: Edge table StudyAt has destination table University, expected Student
+```
+
+With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
+
 ## Local Clustering Coefficient
 
 The **Local Clustering Coefficient (LCC)** measures how closely a node's neighbours are connected, forming a local cluster. In this example, we calculate the LCC for each person in the graph.
@@ -108,7 +136,7 @@ SELECT *
 FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge label>');
 ```
 
-The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component. The edge table must connect the vertex table to itself.
+The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component.
 
 The examples of this section and the next two use a small graph of roads between cities:
 
@@ -181,7 +209,7 @@ ORDER BY d.distance, c.name;
 └───────────┴──────────┘
 ```
 
-Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. The edge table must connect the vertex table to itself.
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
 
 ## Graph Coloring
 
