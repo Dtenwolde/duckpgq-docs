@@ -9,6 +9,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Strongly Connected Component
 - PageRank
 - Weighted shortest paths from one source (Dijkstra)
+- Weighted shortest paths from one source with negative weights (Bellman-Ford)
 - Cheapest path between two nodes, guided by coordinates (A*)
 - K-hop neighborhood (ego network) of one source
 - Graph Coloring
@@ -276,7 +277,62 @@ ORDER BY d.distance, c.name;
 └───────────┴──────────┘
 ```
 
-Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. For graphs with negative weights, use [`bellman_ford`](#weighted-shortest-paths-with-negative-weights-bellman-ford).
+
+## Weighted shortest paths with negative weights (Bellman-Ford)
+
+The `bellman_ford` function answers the same question as `dijkstra`, the cheapest distance from one source node to every node, but allows edge weights of any sign. Use it when some edges lower the cost of a path, for example the energy an electric vehicle regains going downhill. On graphs without negative weights, `dijkstra` gives the same distances.
+
+```sql
+SELECT *
+FROM bellman_ford('<property graph>', '<vertex label>', '<edge label>', '<weight property>', <source key>);
+```
+
+The arguments and the result are those of `dijkstra`: the **primary key** of the vertex table and the **distance** from the source, a `BIGINT` for integer weights and a `DOUBLE` for floating-point and decimal weights, `NULL` for nodes the source cannot reach. In a network of trails where `kwh` is the energy a trail costs, and going down from the pass to the lake gives back 4 kWh:
+
+```sql
+CREATE TABLE Place (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE Trail (src BIGINT, dst BIGINT, kwh INTEGER);
+INSERT INTO Place VALUES (1, 'Valley'), (2, 'Pass'), (3, 'Lake'), (4, 'Village'), (5, 'Summit');
+INSERT INTO Trail VALUES (1, 2, 9), (2, 3, -4), (1, 3, 6), (3, 4, 2), (2, 4, -1), (4, 1, 1);
+
+CREATE PROPERTY GRAPH trails
+VERTEX TABLES (Place)
+EDGE TABLES (
+  Trail SOURCE KEY (src) REFERENCES Place (id)
+        DESTINATION KEY (dst) REFERENCES Place (id)
+);
+
+SELECT p.name, b.distance
+FROM bellman_ford('trails', 'Place', 'Trail', 'kwh', 1) b
+JOIN Place p ON p.id = b.id
+ORDER BY b.distance NULLS LAST, p.name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬──────────┐
+│  name   │ distance │
+│ varchar │  int64   │
+├─────────┼──────────┤
+│ Valley  │        0 │
+│ Lake    │        5 │
+│ Village │        7 │
+│ Pass    │        9 │
+│ Summit  │     NULL │
+└─────────┴──────────┘
+```
+
+The Lake is cheaper over the Pass (9 - 4 = 5) than over the direct trail (6). `dijkstra` refuses this graph because of its negative weights.
+
+When the source can reach a cycle whose weights add up to less than zero, no path is the cheapest, since going round the cycle once more always lowers the cost. `bellman_ford` then raises an error instead of returning distances. With a trail back from the Lake to the Pass of 3 kWh, the cycle Pass → Lake → Pass costs -1:
+
+```text
+Invalid Input Error: bellman_ford: the source vertex reaches a cycle whose edge weights add up to less than zero
+```
+
+A negative cycle that the source cannot reach does not matter: from the Summit, which has no outgoing trails, the same graph returns its distances.
+
+Edges whose weight is `NULL` are left out. Floating-point weights must be finite: a weight that is `NaN`, `inf` or `-inf` is an error. With integer weights, a distance that does not fit in a `BIGINT` is an out-of-range error. A source key that matches no node is an error too (`bellman_ford: the source vertex does not exist`).
 
 ## Cheapest path between two nodes (A*)
 
@@ -605,7 +661,7 @@ Binder Error: Property graph social_graph does not exist
 
 The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
 
-The graph name and the labels, and the weight property of `dijkstra`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
+The graph name and the labels, and the weight property of `dijkstra` and `bellman_ford`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
 
 ```text
 Invalid Input Error: pagerank: the property graph name must not be NULL
