@@ -95,6 +95,29 @@ ORDER BY name;
 
 A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
 
+Over an edge table without rows, in any direction and also between two vertex tables, a quantified edge with a lower bound of 1 or more matches nothing, and one with a lower bound of 0 matches each vertex to itself. With the `roads` graph from [Graph Functions](graph_functions.md#vertex-and-edge-tables), whose `Road` table is empty:
+
+```sql
+FROM GRAPH_TABLE (roads
+    MATCH p = ANY SHORTEST (a:City)-[r:Road]-{0,3}(b:City)
+    COLUMNS (a.name AS from_city, b.name AS to_city, path_length(p) AS hops)
+  )
+ORDER BY from_city;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────────┬───────┐
+│ from_city │  to_city  │ hops  │
+│  varchar  │  varchar  │ int64 │
+├───────────┼───────────┼───────┤
+│ Amsterdam │ Amsterdam │     0 │
+│ Delft     │ Delft     │     0 │
+│ Leiden    │ Leiden    │     0 │
+└───────────┴───────────┴───────┘
+```
+
+With `{1,3}` the same query returns no rows.
+
 The limits of quantified edges:
 
 - A label disjunction (`-[e:A|B]->*`) and the both-directions edge `<-[]->` cannot be quantified.

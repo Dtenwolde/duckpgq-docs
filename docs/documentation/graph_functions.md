@@ -71,6 +71,36 @@ Binder Error: Edge table StudyAt has destination table University, expected Stud
 
 With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
+An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
+
+```sql
+CREATE TABLE City (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO City VALUES (1, 'Amsterdam'), (2, 'Delft'), (3, 'Leiden');
+CREATE TABLE Road (from_id INTEGER, to_id INTEGER);
+
+CREATE PROPERTY GRAPH roads
+  VERTEX TABLES (City)
+  EDGE TABLES (
+    Road SOURCE KEY (from_id) REFERENCES City (id)
+         DESTINATION KEY (to_id) REFERENCES City (id)
+  );
+
+FROM pagerank('roads', 'City', 'Road');
+```
+
+```sql { .yaml .no-copy }
+┌───────┬────────────────────┐
+│  id   │      pagerank      │
+│ int32 │       double       │
+├───────┼────────────────────┤
+│     1 │ 0.3333333333333333 │
+│     2 │ 0.3333333333333333 │
+│     3 │ 0.3333333333333333 │
+└───────┴────────────────────┘
+```
+
+Rows added to the edge table later are seen by the next call.
+
 ## Local Clustering Coefficient
 
 The **Local Clustering Coefficient (LCC)** measures how closely a node's neighbours are connected, forming a local cluster. In this example, we calculate the LCC for each person in the graph.
