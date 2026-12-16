@@ -10,6 +10,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - PageRank
 - Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
+- Cheapest path between two nodes, guided by coordinates (A*)
 - Graph Coloring
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
@@ -139,7 +140,7 @@ FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge l
 
 The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component.
 
-The examples of this section and the next two use a small graph of roads between cities:
+The examples of this section and of the Dijkstra and Graph Coloring sections use a small graph of roads between cities:
 
 ```sql
 CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
@@ -211,6 +212,58 @@ ORDER BY d.distance, c.name;
 ```
 
 Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+
+## Cheapest path between two nodes (A*)
+
+The `astar` function finds the cheapest path from one source node to one target node. Where `dijkstra` computes the distance to every node, `astar` is for a single pair: it uses the coordinates of the nodes to search toward the target first, so it usually looks at far fewer nodes, for example on a road network.
+
+```sql
+SELECT *
+FROM astar('<property graph>', '<vertex label>', '<edge label>', '<weight property>',
+           '<x property>', '<y property>', <source key>, <target key>);
+```
+
+- `<weight property>`: the property of the edge table that holds the weight of an edge (e.g., `km`). It must be numeric.
+- `<x property>`, `<y property>`: two numeric properties of the vertex table that give the position of a node in the plane. They are property names, so a property renamed in the graph definition (`PROPERTIES (lon AS px)`) is passed by its new name.
+- `<source key>`, `<target key>`: the values of the vertex table's key of the source and the target node, not their `rowid`s.
+
+The query returns one row with two columns: **distance**, the cost of the cheapest path (a `BIGINT` for integer weights, a `DOUBLE` for floating-point and decimal weights), and **path**, the list of the keys of the nodes on that path, from the source to the target. Edges are followed in their direction. In a small town where the coordinates and the street lengths are both in kilometres:
+
+```sql
+CREATE TABLE Junction (id VARCHAR PRIMARY KEY, x DOUBLE, y DOUBLE);
+CREATE TABLE Street (src VARCHAR, dst VARCHAR, km DOUBLE);
+INSERT INTO Junction VALUES ('A', 0, 0), ('B', 4, 3), ('C', 8, 0), ('D', 4, -3), ('E', 12, 0);
+INSERT INTO Street VALUES ('A', 'B', 5), ('B', 'C', 5.5), ('A', 'D', 5), ('D', 'C', 5), ('A', 'C', 12), ('C', 'E', 4);
+
+CREATE PROPERTY GRAPH town
+VERTEX TABLES (Junction)
+EDGE TABLES (
+  Street SOURCE KEY (src) REFERENCES Junction (id)
+         DESTINATION KEY (dst) REFERENCES Junction (id)
+);
+
+SELECT distance, path
+FROM astar('town', 'Junction', 'Street', 'km', 'x', 'y', 'A', 'E');
+```
+
+```sql { .yaml .no-copy }
+┌──────────┬──────────────┐
+│ distance │     path     │
+│  double  │  varchar[]   │
+├──────────┼──────────────┤
+│     14.0 │ [A, D, C, E] │
+└──────────┴──────────────┘
+```
+
+The direct street from `A` to `C` (12 km) and the route through `B` (10.5 km) are longer than the one through `D` (10 km). `unnest(path)` turns the path into one row per node. When the target cannot be reached, both columns are `NULL` (here from `E` back to `A`, since all streets are one-way); from a node to itself the distance is `0` and the path holds only that node.
+
+The search is guided by the straight-line distance from each node to the target, computed from `<x property>` and `<y property>`. This finds the cheapest path only if no edge is shorter than the straight line between its two ends, so each weight must be at least the straight-line length of its edge, measured in the unit of the coordinates. `astar` checks every edge before it searches and raises an error instead of returning a path that might not be the cheapest. With the street from `C` to `E` set to 2 km, while `C` and `E` are 4 km apart:
+
+```text
+Invalid Input Error: astar: an edge of weight 2.0 brings a path 4.0 closer to the target in straight-line distance; every edge weight must be at least the straight-line distance between its endpoints
+```
+
+Edges whose weight is `NULL` are left out. A negative weight, a node with a `NULL` or infinite coordinate, and a source or target key that matches no node are errors too. The straight-line distance is the Euclidean distance in the plane; latitude and longitude are not treated as positions on a sphere. Each call searches for one pair; for several pairs, call `astar` once per pair.
 
 ## Graph Coloring
 
@@ -443,6 +496,12 @@ Binder Error: Property graph social_graph does not exist
 ```
 
 The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
+
+The graph name and the labels, and the weight property of `dijkstra`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
+
+```text
+Invalid Input Error: pagerank: the property graph name must not be NULL
+```
 
 !!! note "Arguments as string literals"
     Earlier versions of these docs passed the arguments as bare identifiers, for example `pagerank(snb, Person, Knows)`.
