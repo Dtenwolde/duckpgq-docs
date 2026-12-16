@@ -90,7 +90,7 @@ The query returns a result with two columns:
 1. **the primary key** of the vertex table (in this schema the `id` of the person)
 2. **local_clustering_coefficient** for each node (person), representing how interconnected their neighbours are.
 
-The underlying graph is treated as undirected for the purposes of this calculation.
+The underlying graph is treated as undirected for the purposes of this calculation. A self-loop (an edge from a node to itself) is left out: it does not count as a neighbour of the node nor as a link between two neighbours, so every coefficient is between 0 and 1, as in networkx. A node with fewer than two neighbours gets 0.
 
 Example query:
 
@@ -98,6 +98,40 @@ Example query:
 SELECT *
 FROM local_clustering_coefficient('snb', 'Person', 'Knows');
 ```
+
+The following example has a triangle of persons 1, 2 and 3, a self-loop on persons 1 and 3, and person 4 joined to person 3:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY);
+INSERT INTO Person VALUES (1), (2), (3), (4);
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (2, 3), (3, 1), (3, 4), (1, 1), (3, 3);
+
+CREATE PROPERTY GRAPH g
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id)
+  );
+
+SELECT id, round(local_clustering_coefficient, 4) AS lcc
+FROM local_clustering_coefficient('g', 'Person', 'Knows')
+ORDER BY id;
+```
+
+```text
+┌───────┬────────┐
+│  id   │  lcc   │
+│ int32 │ float  │
+├───────┼────────┤
+│     1 │    1.0 │
+│     2 │    1.0 │
+│     3 │ 0.3333 │
+│     4 │    0.0 │
+└───────┴────────┘
+```
+
+Person 3 has the neighbours 1, 2 and 4, of which only 1 and 2 are linked: one link out of three possible ones. Its self-loop is not counted.
 
 ## Weakly Connected Component
 
