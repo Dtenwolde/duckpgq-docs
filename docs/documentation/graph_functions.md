@@ -12,6 +12,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Weighted shortest paths from one source (Dijkstra)
 - Cheapest path between two nodes, guided by coordinates (A*)
 - Graph Coloring
+- Community detection by label propagation
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -71,6 +72,36 @@ Binder Error: Edge table StudyAt has destination table University, expected Stud
 
 With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
+An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
+
+```sql
+CREATE TABLE City (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO City VALUES (1, 'Amsterdam'), (2, 'Delft'), (3, 'Leiden');
+CREATE TABLE Road (from_id INTEGER, to_id INTEGER);
+
+CREATE PROPERTY GRAPH roads
+  VERTEX TABLES (City)
+  EDGE TABLES (
+    Road SOURCE KEY (from_id) REFERENCES City (id)
+         DESTINATION KEY (to_id) REFERENCES City (id)
+  );
+
+FROM pagerank('roads', 'City', 'Road');
+```
+
+```sql { .yaml .no-copy }
+┌───────┬────────────────────┐
+│  id   │      pagerank      │
+│ int32 │       double       │
+├───────┼────────────────────┤
+│     1 │ 0.3333333333333333 │
+│     2 │ 0.3333333333333333 │
+│     3 │ 0.3333333333333333 │
+└───────┴────────────────────┘
+```
+
+Rows added to the edge table later are seen by the next call.
+
 ## Local Clustering Coefficient
 
 The **Local Clustering Coefficient (LCC)** measures how closely a node's neighbours are connected, forming a local cluster. In this example, we calculate the LCC for each person in the graph.
@@ -91,7 +122,7 @@ The query returns a result with two columns:
 1. **the primary key** of the vertex table (in this schema the `id` of the person)
 2. **local_clustering_coefficient** for each node (person), representing how interconnected their neighbours are.
 
-The underlying graph is treated as undirected for the purposes of this calculation.
+The underlying graph is treated as undirected for the purposes of this calculation. A self-loop (an edge from a node to itself) is left out: it does not count as a neighbour of the node nor as a link between two neighbours, so every coefficient is between 0 and 1, as in networkx. A node with fewer than two neighbours gets 0.
 
 Example query:
 
@@ -99,6 +130,40 @@ Example query:
 SELECT *
 FROM local_clustering_coefficient('snb', 'Person', 'Knows');
 ```
+
+The following example has a triangle of persons 1, 2 and 3, a self-loop on persons 1 and 3, and person 4 joined to person 3:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY);
+INSERT INTO Person VALUES (1), (2), (3), (4);
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (2, 3), (3, 1), (3, 4), (1, 1), (3, 3);
+
+CREATE PROPERTY GRAPH g
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id)
+  );
+
+SELECT id, round(local_clustering_coefficient, 4) AS lcc
+FROM local_clustering_coefficient('g', 'Person', 'Knows')
+ORDER BY id;
+```
+
+```text
+┌───────┬────────┐
+│  id   │  lcc   │
+│ int32 │ float  │
+├───────┼────────┤
+│     1 │    1.0 │
+│     2 │    1.0 │
+│     3 │ 0.3333 │
+│     4 │    0.0 │
+└───────┴────────┘
+```
+
+Person 3 has the neighbours 1, 2 and 4, of which only 1 and 2 are linked: one link out of three possible ones. Its self-loop is not counted.
 
 ## Weakly Connected Component
 
@@ -299,6 +364,66 @@ ORDER BY c.id;
 The colors are assigned greedily in largest-first (Welsh–Powell) order: nodes are visited by decreasing number of neighbors, and each gets the smallest color that none of its already colored neighbors has. A node with `d` neighbors therefore gets a color of at most `d`, and at most the maximum number of neighbors plus one colors are used. This is a heuristic: it is fast, but it does not always find the smallest possible number of colors. The result is the same on every run and for every thread count.
 
 The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. The edge table must connect the vertex table to itself.
+
+## Label Propagation
+
+The `label_propagation` function finds communities: groups of nodes that have many edges among themselves and few to the rest of the graph. Each node gets the number of its community.
+
+```sql
+SELECT *
+FROM label_propagation('<property graph>', '<vertex label>', '<edge label>'
+                       [, max_iterations := <n>] [, seed := <s>]);
+```
+
+- `max_iterations`: the largest number of passes over the nodes, a positive integer (default `10`).
+- `seed`: the seed of the random order in which the nodes are visited, a non-negative integer (default `0`).
+
+The query returns the **primary key** of the vertex table and a **community**, a `BIGINT`. Communities are numbered 0, 1, ... in the order of the `rowid` of their first node. In a small club of two friend triangles that share one friendship, and a pair of friends apart from the rest:
+
+```sql
+CREATE TABLE Member (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Member VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo'), (7, 'Gus'), (8, 'Hal');
+CREATE TABLE Friend (src INTEGER, dst INTEGER);
+INSERT INTO Friend VALUES (1, 2), (2, 3), (3, 1), (3, 4), (4, 5), (5, 6), (6, 4), (7, 8);
+
+CREATE PROPERTY GRAPH club
+  VERTEX TABLES (Member)
+  EDGE TABLES (
+    Friend SOURCE KEY (src) REFERENCES Member (id)
+           DESTINATION KEY (dst) REFERENCES Member (id)
+  );
+
+SELECT m.name, l.community
+FROM label_propagation('club', 'Member', 'Friend') l
+JOIN Member m ON m.id = l.id
+ORDER BY m.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────┐
+│  name   │ community │
+│ varchar │   int64   │
+├─────────┼───────────┤
+│ Ann     │         0 │
+│ Bob     │         0 │
+│ Cy      │         0 │
+│ Di      │         1 │
+│ Ed      │         1 │
+│ Flo     │         1 │
+│ Gus     │         2 │
+│ Hal     │         2 │
+└─────────┴───────────┘
+```
+
+Every node starts in a community of its own. In each pass the nodes are visited in a random order, and a node joins the community that most of its neighbors belong to; when several are equally frequent, it stays in its own if that is one of them and otherwise picks one of them at random. The passes stop when one of them changes nothing, or after `max_iterations` passes. The result does not say which of the two happened, so on a large graph a higher `max_iterations` can give a different answer. The update rule is that of `asyn_lpa_communities` in networkx.
+
+The random order depends only on `seed`, so the same graph and seed always give the same communities, for every thread count. Another seed can give other communities, in particular where the graph has no clear groups: label propagation is a fast heuristic, and on such a graph it tends to return many small communities. Passing the arguments by name, for example `label_propagation('club', 'Member', 'Friend', max_iterations := 20, seed := 7)`, gives the same result here. A value out of range is an error that names the argument:
+
+```text
+Invalid Input Error: The seed of label_propagation must be a non-negative integer, got -1.
+```
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. A node without edges forms a community of its own. Edges have no weights.
 
 ## PageRank
 
