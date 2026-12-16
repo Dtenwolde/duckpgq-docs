@@ -95,6 +95,29 @@ ORDER BY name;
 
 A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
 
+Over an edge table without rows, in any direction and also between two vertex tables, a quantified edge with a lower bound of 1 or more matches nothing, and one with a lower bound of 0 matches each vertex to itself. With the `roads` graph from [Graph Functions](graph_functions.md#vertex-and-edge-tables), whose `Road` table is empty:
+
+```sql
+FROM GRAPH_TABLE (roads
+    MATCH p = ANY SHORTEST (a:City)-[r:Road]-{0,3}(b:City)
+    COLUMNS (a.name AS from_city, b.name AS to_city, path_length(p) AS hops)
+  )
+ORDER BY from_city;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────────┬───────┐
+│ from_city │  to_city  │ hops  │
+│  varchar  │  varchar  │ int64 │
+├───────────┼───────────┼───────┤
+│ Amsterdam │ Amsterdam │     0 │
+│ Delft     │ Delft     │     0 │
+│ Leiden    │ Leiden    │     0 │
+└───────────┴───────────┴───────┘
+```
+
+With `{1,3}` the same query returns no rows.
+
 The limits of quantified edges:
 
 - A label disjunction (`-[e:A|B]->*`) and the both-directions edge `<-[]->` cannot be quantified.
@@ -150,6 +173,53 @@ The result will be:
 │ [1, 3, 5]                 │ [1, 5]         │ [3]         │      1 │ Ali         │
 │ [1, 3, 5, 21, 21]         │ [1, 5, 21]     │ [3, 21]     │      2 │ Ali         │
 └───────────────────────────┴────────────────┴─────────────┴────────┴─────────────┘
+```
+
+These functions can also be used inside an expression of `COLUMNS`: in arithmetic, a cast, a `CASE`, list indexing or as the argument of another function. Two calls on the same path variable still run a single search. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), the query below labels each contact of Ana as direct or indirect, returns the `rowid` of the vertex before the last one on the path, and computes a cost of 10 per edge:
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows]->+(b:Student)
+    COLUMNS (b.name,
+             CASE WHEN path_length(p) = 1 THEN 'direct' ELSE 'indirect' END AS contact,
+             vertices(p)[-2] AS via,
+             len(edges(p)) * 10 AS cost)
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬──────────┬───────┬───────┐
+│  name   │ contact  │  via  │ cost  │
+│ varchar │ varchar  │ int64 │ int64 │
+├─────────┼──────────┼───────┼───────┤
+│ Ben     │ direct   │     0 │    10 │
+│ Cas     │ direct   │     0 │    10 │
+│ Dee     │ indirect │     2 │    20 │
+└─────────┴──────────┴───────┴───────┘
+```
+
+A column without `AS` is named after the expression as written, for example `(path_length(p) * 2)`.
+
+The path functions can only be used in `COLUMNS`, not in the `WHERE` of the pattern or of an element. There, `path_length(p)` fails with `Binder Error: path_length(p) can only be used in the COLUMNS clause of GRAPH_TABLE`, and `vertices(p)`, `edges(p)` and `element_id(p)` fail with, for example, `Not implemented Error: vertices(p) of the path variable p is only supported in the COLUMNS clause`. To filter on the path, return it as a column and filter outside the `GRAPH_TABLE`:
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student WHERE a.name = 'Ana')-[k:Knows]->+(b:Student)
+    COLUMNS (b.name, path_length(p) AS length)
+  )
+WHERE length < 2
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────┐
+│  name   │ length │
+│ varchar │ int64  │
+├─────────┼────────┤
+│ Ben     │      1 │
+│ Cas     │      1 │
+└─────────┴────────┘
 ```
 
 To turn the `rowid`'s back into rows, `unnest` the list and join it with the vertex or edge table on `rowid`. See the *Shortest Route Between Airports* example on the [home page](../index.md).
