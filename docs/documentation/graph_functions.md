@@ -6,7 +6,11 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 
 - Local Clustering Coefficient
 - Weakly Connected Component
+- Strongly Connected Component
 - PageRank
+- Weighted shortest paths from one source (Dijkstra)
+- Cheapest path between two nodes, guided by coordinates (A*)
+- Graph Coloring
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -37,6 +41,34 @@ CREATE PROPERTY GRAPH snb
       LABEL Knows
   );
 ```
+
+## Vertex and edge tables
+
+Each graph function runs on one vertex table, so the edge table has to connect that vertex table to itself: both its `SOURCE KEY` and its `DESTINATION KEY` must reference the vertex table of the `<vertex label>`. An edge table between two different vertex tables is refused when the query is bound, with an error that names the edge table and the end that references another table. For example, in a graph where `StudyAt` goes from `Student` to `University`:
+
+```sql
+CREATE TABLE Student (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Student VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy');
+CREATE TABLE University (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO University VALUES (1, 'Delft'), (2, 'Leiden');
+CREATE TABLE StudyAt (student_id INTEGER, university_id INTEGER);
+INSERT INTO StudyAt VALUES (1, 1), (2, 1), (3, 2);
+
+CREATE PROPERTY GRAPH campus
+  VERTEX TABLES (Student, University)
+  EDGE TABLES (
+    StudyAt SOURCE KEY (student_id) REFERENCES Student (id)
+            DESTINATION KEY (university_id) REFERENCES University (id)
+  );
+
+FROM pagerank('campus', 'Student', 'StudyAt');
+```
+
+```text
+Binder Error: Edge table StudyAt has destination table University, expected Student
+```
+
+With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
 ## Local Clustering Coefficient
 
@@ -96,6 +128,177 @@ SELECT *
 FROM weakly_connected_component('snb', 'Person', 'Knows');
 ```
 
+## Strongly Connected Component
+
+A **Strongly Connected Component (SCC)** is a group of nodes in which every node can reach every other node by following the edges in their direction. The syntax and the result are those of the weakly connected component:
+
+```sql
+SELECT *
+FROM strongly_connected_component('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and a **componentId**, the lowest `rowid` among the nodes of the component.
+
+The examples of this section and of the Dijkstra and Graph Coloring sections use a small graph of roads between cities:
+
+```sql
+CREATE TABLE City (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE Road (src BIGINT, dst BIGINT, km INTEGER);
+INSERT INTO City VALUES (1, 'Amsterdam'), (2, 'Utrecht'), (3, 'Arnhem'), (4, 'Zwolle'), (5, 'Groningen');
+INSERT INTO Road VALUES (1, 2, 45), (2, 3, 65), (1, 4, 110), (4, 3, 70), (3, 1, 100), (4, 5, 105);
+
+CREATE PROPERTY GRAPH roads
+VERTEX TABLES (City)
+EDGE TABLES (
+  Road SOURCE KEY (src) REFERENCES City (id)
+       DESTINATION KEY (dst) REFERENCES City (id)
+       LABEL Road
+);
+
+SELECT c.name, s.componentId
+FROM strongly_connected_component('roads', 'City', 'Road') s
+JOIN City c ON c.id = s.id
+ORDER BY c.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬─────────────┐
+│   name    │ componentId │
+│  varchar  │    int64    │
+├───────────┼─────────────┤
+│ Amsterdam │           0 │
+│ Utrecht   │           0 │
+│ Arnhem    │           0 │
+│ Zwolle    │           0 │
+│ Groningen │           4 │
+└───────────┴─────────────┘
+```
+
+Groningen can be reached, but there is no road back, so it forms a component of its own.
+
+## Weighted shortest paths (Dijkstra)
+
+The `dijkstra` function computes the length of the cheapest path from one source node to every node, where the cost of a path is the sum of the weights of its edges:
+
+```sql
+SELECT *
+FROM dijkstra('<property graph>', '<vertex label>', '<edge label>', '<weight property>', <source key>);
+```
+
+- `<weight property>`: the property of the edge table that holds the weight of an edge (e.g., `km`). It must be numeric.
+- `<source key>`: the value of the vertex table's key of the source node (e.g., `1`), not its `rowid`.
+
+The query returns the **primary key** of the vertex table and the **distance** from the source: a `BIGINT` for integer weights, a `DOUBLE` for floating-point and decimal weights. Nodes the source cannot reach get `NULL`, and the source itself `0`. Edges are followed in their direction. The distances from Amsterdam in the road graph above:
+
+```sql
+SELECT c.name, d.distance
+FROM dijkstra('roads', 'City', 'Road', 'km', 1) d
+JOIN City c ON c.id = d.id
+ORDER BY d.distance, c.name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬──────────┐
+│   name    │ distance │
+│  varchar  │  int64   │
+├───────────┼──────────┤
+│ Amsterdam │        0 │
+│ Utrecht   │       45 │
+│ Arnhem    │      110 │
+│ Zwolle    │      110 │
+│ Groningen │      215 │
+└───────────┴──────────┘
+```
+
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+
+## Cheapest path between two nodes (A*)
+
+The `astar` function finds the cheapest path from one source node to one target node. Where `dijkstra` computes the distance to every node, `astar` is for a single pair: it uses the coordinates of the nodes to search toward the target first, so it usually looks at far fewer nodes, for example on a road network.
+
+```sql
+SELECT *
+FROM astar('<property graph>', '<vertex label>', '<edge label>', '<weight property>',
+           '<x property>', '<y property>', <source key>, <target key>);
+```
+
+- `<weight property>`: the property of the edge table that holds the weight of an edge (e.g., `km`). It must be numeric.
+- `<x property>`, `<y property>`: two numeric properties of the vertex table that give the position of a node in the plane. They are property names, so a property renamed in the graph definition (`PROPERTIES (lon AS px)`) is passed by its new name.
+- `<source key>`, `<target key>`: the values of the vertex table's key of the source and the target node, not their `rowid`s.
+
+The query returns one row with two columns: **distance**, the cost of the cheapest path (a `BIGINT` for integer weights, a `DOUBLE` for floating-point and decimal weights), and **path**, the list of the keys of the nodes on that path, from the source to the target. Edges are followed in their direction. In a small town where the coordinates and the street lengths are both in kilometres:
+
+```sql
+CREATE TABLE Junction (id VARCHAR PRIMARY KEY, x DOUBLE, y DOUBLE);
+CREATE TABLE Street (src VARCHAR, dst VARCHAR, km DOUBLE);
+INSERT INTO Junction VALUES ('A', 0, 0), ('B', 4, 3), ('C', 8, 0), ('D', 4, -3), ('E', 12, 0);
+INSERT INTO Street VALUES ('A', 'B', 5), ('B', 'C', 5.5), ('A', 'D', 5), ('D', 'C', 5), ('A', 'C', 12), ('C', 'E', 4);
+
+CREATE PROPERTY GRAPH town
+VERTEX TABLES (Junction)
+EDGE TABLES (
+  Street SOURCE KEY (src) REFERENCES Junction (id)
+         DESTINATION KEY (dst) REFERENCES Junction (id)
+);
+
+SELECT distance, path
+FROM astar('town', 'Junction', 'Street', 'km', 'x', 'y', 'A', 'E');
+```
+
+```sql { .yaml .no-copy }
+┌──────────┬──────────────┐
+│ distance │     path     │
+│  double  │  varchar[]   │
+├──────────┼──────────────┤
+│     14.0 │ [A, D, C, E] │
+└──────────┴──────────────┘
+```
+
+The direct street from `A` to `C` (12 km) and the route through `B` (10.5 km) are longer than the one through `D` (10 km). `unnest(path)` turns the path into one row per node. When the target cannot be reached, both columns are `NULL` (here from `E` back to `A`, since all streets are one-way); from a node to itself the distance is `0` and the path holds only that node.
+
+The search is guided by the straight-line distance from each node to the target, computed from `<x property>` and `<y property>`. This finds the cheapest path only if no edge is shorter than the straight line between its two ends, so each weight must be at least the straight-line length of its edge, measured in the unit of the coordinates. `astar` checks every edge before it searches and raises an error instead of returning a path that might not be the cheapest. With the street from `C` to `E` set to 2 km, while `C` and `E` are 4 km apart:
+
+```text
+Invalid Input Error: astar: an edge of weight 2.0 brings a path 4.0 closer to the target in straight-line distance; every edge weight must be at least the straight-line distance between its endpoints
+```
+
+Edges whose weight is `NULL` are left out. A negative weight, a node with a `NULL` or infinite coordinate, and a source or target key that matches no node are errors too. The straight-line distance is the Euclidean distance in the plane; latitude and longitude are not treated as positions on a sphere. Each call searches for one pair; for several pairs, call `astar` once per pair.
+
+## Graph Coloring
+
+The `graph_coloring` function gives every node a color such that no two nodes joined by an edge have the same color. This is useful for scheduling and partitioning: nodes of one color share no edge, so they can, for example, be processed at the same time without conflicts.
+
+```sql
+SELECT *
+FROM graph_coloring('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and a **color**, a `BIGINT` numbered from 0. The colors of the road graph above:
+
+```sql
+SELECT c.name, g.color
+FROM graph_coloring('roads', 'City', 'Road') g
+JOIN City c ON c.id = g.id
+ORDER BY c.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────┐
+│   name    │ color │
+│  varchar  │ int64 │
+├───────────┼───────┤
+│ Amsterdam │     0 │
+│ Utrecht   │     2 │
+│ Arnhem    │     1 │
+│ Zwolle    │     2 │
+│ Groningen │     0 │
+└───────────┴───────┘
+```
+
+The colors are assigned greedily in largest-first (Welsh–Powell) order: nodes are visited by decreasing number of neighbors, and each gets the smallest color that none of its already colored neighbors has. A node with `d` neighbors therefore gets a color of at most `d`, and at most the maximum number of neighbors plus one colors are used. This is a heuristic: it is fast, but it does not always find the smallest possible number of colors. The result is the same on every run and for every thread count.
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. The edge table must connect the vertex table to itself.
+
 ## PageRank
 
 The **PageRank** algorithm ranks nodes based on their importance in a directed graph, where a node's rank is determined by the ranks of the nodes linking to it. In this example, we calculate the PageRank for each person in the graph.
@@ -118,12 +321,132 @@ The query returns a result with two columns:
 
 This calculation assumes a directed edge table.
 The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
+The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes.
 
 Example query:
 
 ```sql
 SELECT *
 FROM pagerank('snb', 'Person', 'Knows');
+```
+
+A complete example on four pages, where page 4 has no outgoing links:
+
+```sql
+CREATE TABLE Page (id INTEGER PRIMARY KEY);
+INSERT INTO Page VALUES (1), (2), (3), (4);
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 2), (2, 3), (3, 1), (1, 4);
+
+CREATE PROPERTY GRAPH web
+  VERTEX TABLES (Page)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Page (id)
+         DESTINATION KEY (dst) REFERENCES Page (id)
+  );
+
+SELECT id, round(pagerank, 4) AS pagerank
+FROM pagerank('web', 'Page', 'Link')
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.3079 │
+│     2 │   0.2138 │
+│     3 │   0.2646 │
+│     4 │   0.2138 │
+└───────┴──────────┘
+```
+
+## Combining Graph Functions
+
+Each call of a graph function computes its result independently, so several calls can be used in one query: joined with each other, over the same or different edge tables, in a subquery, or next to a `GRAPH_TABLE` with a path search. This makes it possible to compare measures side by side.
+
+The following example uses a small graph with two edge tables over the same persons, and puts the PageRank over each edge table next to the local clustering coefficient:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed');
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (1, 3), (2, 3), (2, 4), (3, 4), (4, 5), (5, 1);
+CREATE TABLE Follows (src INTEGER, dst INTEGER);
+INSERT INTO Follows VALUES (2, 3), (3, 5), (4, 1), (1, 4);
+
+CREATE PROPERTY GRAPH social
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id),
+    Follows SOURCE KEY (src) REFERENCES Person (id)
+            DESTINATION KEY (dst) REFERENCES Person (id)
+  );
+
+SELECT id,
+       round(k.pagerank, 4) AS pagerank_knows,
+       round(f.pagerank, 4) AS pagerank_follows,
+       round(c.local_clustering_coefficient, 4) AS lcc_knows
+FROM pagerank('social', 'Person', 'Knows') k
+JOIN pagerank('social', 'Person', 'Follows') f USING (id)
+JOIN local_clustering_coefficient('social', 'Person', 'Knows') c USING (id)
+ORDER BY id;
+```
+
+```text
+┌───────┬────────────────┬──────────────────┬───────────┐
+│  id   │ pagerank_knows │ pagerank_follows │ lcc_knows │
+│ int32 │     double     │      double      │   float   │
+├───────┼────────────────┼──────────────────┼───────────┤
+│     1 │         0.2264 │           0.3554 │    0.3333 │
+│     2 │         0.1262 │           0.0533 │    0.6667 │
+│     3 │         0.1799 │           0.0986 │    0.6667 │
+│     4 │         0.2365 │           0.3554 │    0.3333 │
+│     5 │          0.231 │           0.1372 │       0.0 │
+└───────┴────────────────┴──────────────────┴───────────┘
+```
+
+Each column holds the same values as the function called on its own. Every call builds its own in-memory representation of the graph, also when two calls use the same edge table, so a query with several calls over a large graph needs memory for each of them.
+
+## Naming the Graph
+
+The first argument of every graph function is the name of the property graph, written as it would be in SQL. Case does not matter, and the name can be qualified with a schema or an attached database, as in [`GRAPH_TABLE`](property_graph.md#qualified-names). With the `social` graph from the previous section:
+
+```sql
+SELECT *
+FROM weakly_connected_component('memory.main.Social', 'Person', 'Follows')
+ORDER BY id;
+```
+
+```text
+┌───────┬─────────────┐
+│  id   │ componentId │
+│ int32 │    int64    │
+├───────┼─────────────┤
+│     1 │           3 │
+│     2 │           4 │
+│     3 │           4 │
+│     4 │           3 │
+│     5 │           4 │
+└───────┴─────────────┘
+```
+
+Because the name is read as SQL, a dot separates its parts. A graph whose name itself contains a dot, created as `CREATE PROPERTY GRAPH "my.graph" ...`, is passed with its double quotes: `pagerank('"my.graph"', ...)`.
+
+A graph that does not exist, or does not exist in the schema that is named, is a binder error:
+
+```text
+Binder Error: Property graph social_graph does not exist
+```
+
+The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
+
+The graph name and the labels, and the weight property of `dijkstra`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
+
+```text
+Invalid Input Error: pagerank: the property graph name must not be NULL
 ```
 
 !!! note "Arguments as string literals"

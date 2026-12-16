@@ -1,164 +1,958 @@
-select {
-  -webkit-appearance: none; /* Reset WebKit-specific styling */
-  -moz-appearance: none; /* Reset Mozilla-specific styling */
-  appearance: none; /* General reset */
-  padding: 12px 14px;
-  font-size: 16px;
-  border: 1px solid var(--md-accent-fg-color);
-  border-radius: 8px;
-  background-color: var(--md-overlay-bg-color);
-  color: var(--md-default-fg-color);
+/* ==========================================================================
+   DuckPGQ documentation theme
+
+   "Mallard" palette: the green of a mallard's head and the amber of its bill,
+   on cool neutrals with a hint of green. Every colour is defined once, in the
+   two scheme blocks below. The rest of the file only refers to variables, so
+   changing the palette means changing these two blocks.
+
+   Contents
+     1. Palette          5. Sidebar and table of contents   9. Landing page
+     2. Announcement     6. Typography                     10. Page footer
+     3. Header           7. Code                           11. Site footer
+     4. Search           8. Tables, admonitions, tabs
+   ========================================================================== */
+
+/* 1. Palette
+   ========================================================================== */
+
+:root {
+  --pgq-radius: 0.4rem;
+  --pgq-radius-lg: 0.7rem;
+}
+
+[data-md-color-scheme="default"] {
+  --pgq-green: #0b6b58;        /* links, buttons, active states */
+  --pgq-green-strong: #085446; /* green on hover */
+  --pgq-green-soft: #e7f3ef;   /* tinted fills behind green text */
+  --pgq-deep: #0a3f37;         /* announcement bar, mobile drawer header */
+  --pgq-amber: #f5b301;        /* highlights; too light for text on white */
+  --pgq-amber-text: #a85d00;   /* amber that is readable on white */
+  --pgq-amber-soft: #fdf3d7;
+  --pgq-ink: #16211f;          /* text */
+  --pgq-muted: #52625e;        /* secondary text */
+  --pgq-surface: #f4f7f6;      /* code blocks, cards, table headers */
+  --pgq-border: #dfe7e4;
+  --pgq-bg: #ffffff;
+  --pgq-shadow: 0 0.3rem 1.2rem rgba(10, 63, 55, 0.1);
+
+  --md-primary-fg-color: var(--pgq-green);
+  --md-primary-fg-color--light: #2e8c79;
+  --md-primary-fg-color--dark: var(--pgq-green-strong);
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.7);
+
+  --md-accent-fg-color: var(--pgq-amber-text);
+  --md-accent-fg-color--transparent: rgba(245, 179, 1, 0.12);
+  --md-accent-bg-color: #ffffff;
+  --md-accent-bg-color--light: rgba(255, 255, 255, 0.7);
+
+  --md-default-fg-color: var(--pgq-ink);
+  --md-default-fg-color--light: var(--pgq-muted);
+  --md-default-fg-color--lighter: rgba(22, 33, 31, 0.32);
+  --md-default-fg-color--lightest: rgba(22, 33, 31, 0.07);
+  --md-default-bg-color: var(--pgq-bg);
+  --md-default-bg-color--light: rgba(255, 255, 255, 0.7);
+  --md-default-bg-color--lighter: rgba(255, 255, 255, 0.3);
+  --md-default-bg-color--lightest: rgba(255, 255, 255, 0.12);
+
+  --md-code-fg-color: #1f2e2b;
+  --md-code-bg-color: var(--pgq-surface);
+  --md-code-hl-color: var(--pgq-amber);
+  --md-code-hl-color--light: rgba(245, 179, 1, 0.18);
+  --md-code-hl-keyword-color: #0b6b58;
+  --md-code-hl-string-color: #8f5200;
+  --md-code-hl-number-color: #b03a2e;
+  --md-code-hl-special-color: #b03a2e;
+  --md-code-hl-function-color: #6d3fa0;
+  --md-code-hl-constant-color: #6d3fa0;
+  --md-code-hl-name-color: var(--md-code-fg-color);
+  --md-code-hl-operator-color: var(--pgq-muted);
+  --md-code-hl-punctuation-color: var(--pgq-muted);
+  --md-code-hl-comment-color: #62726e;
+  --md-code-hl-generic-color: var(--pgq-muted);
+  --md-code-hl-variable-color: #2b5c8a;
+
+  --md-typeset-color: var(--pgq-ink);
+  --md-typeset-a-color: var(--pgq-green);
+  --md-typeset-mark-color: rgba(245, 179, 1, 0.4);
+  --md-typeset-table-color: var(--pgq-border);
+  --md-typeset-table-color--light: rgba(22, 33, 31, 0.03);
+
+  --md-footer-fg-color: var(--pgq-ink);
+  --md-footer-fg-color--light: var(--pgq-muted);
+  --md-footer-fg-color--lighter: rgba(22, 33, 31, 0.45);
+  --md-footer-bg-color: var(--pgq-surface);
+  --md-footer-bg-color--dark: var(--pgq-surface);
+}
+
+[data-md-color-scheme="slate"] {
+  --pgq-green: #5cd6bf;
+  --pgq-green-strong: #8ae6d4;
+  --pgq-green-soft: rgba(92, 214, 191, 0.12);
+  --pgq-deep: #0a3f37;
+  --pgq-amber: #f8c045;
+  --pgq-amber-text: #f8c045;
+  --pgq-amber-soft: rgba(248, 192, 69, 0.14);
+  --pgq-ink: #e3ece9;
+  --pgq-muted: #9baea9;
+  --pgq-surface: #161f1d;
+  --pgq-border: #26332f;
+  --pgq-bg: #0e1514;
+  --pgq-shadow: 0 0.3rem 1.2rem rgba(0, 0, 0, 0.45);
+
+  --md-primary-fg-color: var(--pgq-green);
+  --md-primary-fg-color--light: var(--pgq-green-strong);
+  --md-primary-fg-color--dark: #3fb8a2;
+  --md-primary-bg-color: #0e1514; /* text on green buttons */
+  --md-primary-bg-color--light: rgba(14, 21, 20, 0.7);
+
+  --md-accent-fg-color: var(--pgq-amber);
+  --md-accent-fg-color--transparent: rgba(248, 192, 69, 0.12);
+  --md-accent-bg-color: #0e1514;
+  --md-accent-bg-color--light: rgba(14, 21, 20, 0.7);
+
+  --md-default-fg-color: var(--pgq-ink);
+  --md-default-fg-color--light: var(--pgq-muted);
+  --md-default-fg-color--lighter: rgba(227, 236, 233, 0.32);
+  --md-default-fg-color--lightest: rgba(227, 236, 233, 0.12);
+  --md-default-bg-color: var(--pgq-bg);
+  --md-default-bg-color--light: rgba(14, 21, 20, 0.7);
+  --md-default-bg-color--lighter: rgba(14, 21, 20, 0.3);
+  --md-default-bg-color--lightest: rgba(14, 21, 20, 0.12);
+
+  --md-code-fg-color: #d5e0dc;
+  --md-code-bg-color: var(--pgq-surface);
+  --md-code-hl-color: var(--pgq-amber);
+  --md-code-hl-color--light: rgba(248, 192, 69, 0.16);
+  --md-code-hl-keyword-color: #5cd6bf;
+  --md-code-hl-string-color: #f0c674;
+  --md-code-hl-number-color: #f08c7d;
+  --md-code-hl-special-color: #f08c7d;
+  --md-code-hl-function-color: #c4a7f5;
+  --md-code-hl-constant-color: #c4a7f5;
+  --md-code-hl-name-color: var(--md-code-fg-color);
+  --md-code-hl-operator-color: var(--pgq-muted);
+  --md-code-hl-punctuation-color: var(--pgq-muted);
+  --md-code-hl-comment-color: #8a9c97;
+  --md-code-hl-generic-color: var(--pgq-muted);
+  --md-code-hl-variable-color: #8fbfe8;
+
+  --md-typeset-color: var(--pgq-ink);
+  --md-typeset-a-color: var(--pgq-green);
+  --md-typeset-mark-color: rgba(248, 192, 69, 0.3);
+  --md-typeset-table-color: var(--pgq-border);
+  --md-typeset-table-color--light: rgba(227, 236, 233, 0.04);
+
+  --md-admonition-fg-color: var(--pgq-ink);
+  --md-admonition-bg-color: var(--pgq-bg);
+
+  --md-footer-fg-color: var(--pgq-ink);
+  --md-footer-fg-color--light: var(--pgq-muted);
+  --md-footer-fg-color--lighter: rgba(227, 236, 233, 0.45);
+  --md-footer-bg-color: var(--pgq-surface);
+  --md-footer-bg-color--dark: var(--pgq-surface);
+}
+
+::selection {
+  background-color: var(--md-typeset-mark-color);
+}
+
+/* 2. Announcement bar
+   ========================================================================== */
+
+.md-banner {
+  background-color: var(--pgq-deep);
+  color: #d6efe8;
+}
+
+.md-banner__inner {
+  margin: 0.35rem auto;
+}
+
+.md-banner__button {
+  color: inherit;
+}
+
+.md-banner .pgq-announce {
+  align-items: center;
+  color: #ffffff;
+  display: inline-flex;
+  font-size: 0.68rem;
+  font-weight: 500;
+  gap: 0.4rem;
+  transition: color 125ms;
+}
+
+.pgq-announce .twemoji {
+  display: inline-flex;
+  height: 1em;
+  width: 1.2em;
+}
+
+.pgq-announce .twemoji svg {
+  fill: currentcolor;
+  height: 100%;
   width: 100%;
-  max-width: 220px;
-  box-sizing: border-box;
-  position: relative;
-  line-height: 1.5;
-  text-align: center;
-  cursor: pointer;
-
-  /* Add a custom arrow */
-  background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 5"%3E%3Cpath fill="%23ccc" d="M2 0L0 2h4z" /%3E%3C/svg%3E');
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 10px 10px;
-  padding-right: 40px; /* Space for the arrow */
 }
 
-select:focus {
-  outline: none;
-  border-color: var(--md-accent-fg-color-hover);
+.md-banner .pgq-announce:hover,
+.md-banner .pgq-announce:focus-visible {
+  color: #f8c045;
 }
 
-select:hover {
-  cursor: pointer;
+/* 3. Header
+   One light bar instead of a block of colour: the page colour with a hairline
+   under it. Colour is left to links, buttons and active states.
+   ========================================================================== */
+
+.md-header {
+  background-color: var(--pgq-bg);
+  border-bottom: 1px solid var(--pgq-border);
+  color: var(--pgq-ink);
 }
 
-select:active {
-  background-color: var(--md-code-bg-color-hover);
+.md-header,
+.md-header--shadow {
+  box-shadow: none;
 }
 
-select {
-  min-height: 48px; /* Ensure a proper tap target height */
+.md-header__title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
-@media (max-width: 600px) {
-  select {
-    font-size: 14px;
-    max-width: 100%;
-    padding: 10px 12px;
+.md-header__button.md-logo {
+  margin-right: 0;
+}
+
+.md-header__button.md-logo img {
+  height: 1.7rem;
+}
+
+/* The mark is black ink on a transparent background. */
+[data-md-color-scheme="slate"] .md-header__button.md-logo img {
+  filter: invert(1);
+}
+
+.md-tabs {
+  background-color: transparent;
+  color: var(--pgq-muted);
+}
+
+.md-tabs__item {
+  height: 2.1rem;
+}
+
+.md-tabs__link {
+  font-size: 0.7rem;
+  font-weight: 500;
+  margin-top: 0.62rem;
+  opacity: 1;
+  transition: color 125ms;
+}
+
+.md-tabs__link:hover,
+.md-tabs__link:focus {
+  color: var(--pgq-ink);
+}
+
+.md-tabs__item--active {
+  box-shadow: inset 0 -2px 0 var(--pgq-green);
+}
+
+.md-tabs__item--active .md-tabs__link {
+  color: var(--pgq-ink);
+  font-weight: 600;
+}
+
+/* 4. Search
+   ========================================================================== */
+
+@media screen and (min-width: 60em) {
+  .md-search__form {
+    background-color: var(--pgq-surface);
+    border-radius: 2rem;
+    box-shadow: inset 0 0 0 1px var(--pgq-border);
+  }
+
+  .md-search__form:hover {
+    background-color: var(--pgq-surface);
+    box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lighter);
+  }
+
+  .md-search__input::placeholder,
+  .md-search__input + .md-search__icon {
+    color: var(--pgq-muted);
+  }
+
+  [data-md-toggle="search"]:checked ~ .md-header .md-search__form {
+    border-radius: var(--pgq-radius) var(--pgq-radius) 0 0;
+  }
+
+  .md-search__output {
+    border-radius: 0 0 var(--pgq-radius) var(--pgq-radius);
   }
 }
 
-/* Team Section Styling */
-.team-section {
-    text-align: center;
-    padding: 2rem 1rem;
-    max-width: 600px;
-    margin: 0 auto;
-    background-color: var(--md-default-bg-color); /* Dynamic background color */
-    color: var(--md-default-fg-color); /* Dynamic text color */
-    border-radius: 12px;
-    box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.1);
+/* 5. Sidebar and table of contents
+   ========================================================================== */
+
+@media screen and (min-width: 76.25em) {
+  /* The active tab already names the part of the site; the sidebar starts
+     with its first group instead of repeating that name. */
+  .md-nav--lifted > .md-nav__list > .md-nav__item--nested.md-nav__item--active > .md-nav__link {
+    display: none;
+  }
+
+  /* Group labels */
+  .md-nav--primary .md-nav__item--section {
+    margin: 1.4rem 0 0;
+  }
+
+  .md-nav--primary .md-nav__item--section:first-child {
+    margin-top: 0;
+  }
+
+  .md-nav--primary .md-nav__item--section > .md-nav__link {
+    color: var(--pgq-muted);
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0 0 0.35rem;
+    padding: 0 0.6rem;
+    text-transform: uppercase;
+  }
+
+  /* Pages */
+  .md-nav--primary .md-nav__link[href] {
+    border-radius: var(--pgq-radius);
+    margin-top: 0.1rem;
+    padding: 0.36rem 0.6rem;
+    transition: background-color 125ms, color 125ms;
+  }
+
+  .md-nav--primary .md-nav__link[href]:hover,
+  .md-nav--primary .md-nav__link[href]:focus-visible {
+    background-color: var(--pgq-surface);
+    color: var(--pgq-ink);
+  }
+
+  .md-nav--primary .md-nav__link--active[href],
+  .md-nav--primary .md-nav__link--active[href]:hover {
+    background-color: var(--pgq-green-soft);
+    color: var(--pgq-green);
+    font-weight: 600;
+  }
 }
 
-.team-section h2 {
-    margin-top: 0; 
-    margin-bottom: 10px;
-    font-size: 1.8rem; 
-    color: var(--md-default-fg-color); /* Dynamic text color */
+/* Table of contents: a rail with a marker on the section being read. */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary .md-nav__title {
+    color: var(--pgq-muted);
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    margin-bottom: 0.5rem;
+    text-transform: uppercase;
+  }
+
+  .md-sidebar--secondary .md-nav {
+    margin-bottom: 0;
+  }
+
+  [dir] .md-sidebar--secondary .md-nav--secondary .md-nav__list {
+    padding: 0;
+  }
+
+  .md-sidebar--secondary .md-nav__item {
+    padding: 0;
+  }
+
+  .md-sidebar--secondary .md-nav--secondary > .md-nav__list {
+    border-left: 1px solid var(--pgq-border);
+    margin-left: 0.6rem;
+  }
+
+  .md-sidebar--secondary .md-nav__link {
+    border-left: 2px solid transparent;
+    color: var(--pgq-muted);
+    margin: 0 0 0 -1px;
+    padding: 0.26rem 0.4rem 0.26rem 0.7rem;
+  }
+
+  .md-sidebar--secondary .md-nav .md-nav .md-nav__link {
+    padding-left: 1.4rem;
+  }
+
+  .md-sidebar--secondary .md-nav .md-nav .md-nav .md-nav__link {
+    padding-left: 2.1rem;
+  }
+
+  .md-sidebar--secondary .md-nav__link:hover,
+  .md-sidebar--secondary .md-nav__link:focus-visible {
+    color: var(--pgq-ink);
+  }
+
+  .md-sidebar--secondary .md-nav__link--active,
+  .md-sidebar--secondary .md-nav__link--active:hover {
+    border-left-color: var(--pgq-green);
+    color: var(--pgq-green);
+    font-weight: 600;
+  }
 }
 
-.team-photo {
-    width: 150px; /* Fixed width */
-    height: 150px; /* Fixed height, same as width */
-    border-radius: 100%; /* Ensures the image is a perfect circle */
-    object-fit: cover; /* Ensures the image content scales to fit the circular shape */
-    margin-bottom: 1rem;
-    border: 3px solid var(--md-default-fg-color); /* Dynamic border color */
+/* Mobile drawer */
+@media screen and (max-width: 76.234375em) {
+  .md-nav--primary .md-nav__title[for="__drawer"] {
+    background-color: var(--pgq-deep);
+    color: #ffffff;
+  }
+
+  .md-nav--primary .md-nav__title .md-nav__button.md-logo img {
+    filter: invert(1);
+  }
+
+  .md-nav__source {
+    background-color: #072f29;
+    color: #ffffff;
+  }
+
+  /* The theme gives every group a level of its own in the drawer, which puts
+     the pages of the other groups two taps away. Show the groups of a tab as
+     labelled lists on one level instead, as the desktop sidebar does. The
+     selector goes by structure (a nested item inside a top-level item), because
+     the theme only marks groups as sections under the active tab. */
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav > .md-nav__list > .md-nav__item--nested > .md-nav {
+    background-color: transparent;
+    display: block;
+    height: auto;
+    opacity: 1;
+    position: static;
+    transform: none;
+  }
+
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav > .md-nav__list > .md-nav__item--nested > .md-nav > .md-nav__title {
+    display: none;
+  }
+
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav > .md-nav__list > .md-nav__item--nested > .md-nav > .md-nav__list {
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav > .md-nav__list > .md-nav__item--nested > .md-nav__link {
+    background-color: var(--pgq-surface);
+    color: var(--pgq-muted);
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0.9rem 0.8rem 0.4rem;
+    pointer-events: none;
+    text-transform: uppercase;
+  }
+
+  .md-nav--primary > .md-nav__list > .md-nav__item > .md-nav > .md-nav__list > .md-nav__item--nested > .md-nav__link .md-nav__icon {
+    display: none;
+  }
 }
 
-.team-links {
-    display: flex; /* Arrange links in a row */
-    justify-content: center; /* Center the links */
-    gap: 15px; /* Add spacing between links */
-    margin-top: 1rem; /* Space from the paragraph above */
-    font-size: 1rem; /* Optional: Increase link font size for emphasis */
+/* 6. Typography
+   ========================================================================== */
+
+.md-typeset h1 {
+  color: var(--pgq-ink);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin-bottom: 0.9em;
 }
 
-.team-links a {
-    text-decoration: none; /* Remove underline from links */
-    color: var(--md-primary-fg-color); /* Use the theme's primary color */
-    transition: color 0.2s ease; /* Add a hover effect */
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin-top: 2em;
 }
 
-.team-links a:hover {
-    color: var(--md-accent-fg-color); /* Change color on hover */
+.md-typeset h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-/* Center the main Team header */
-.team-header {
-    text-align: center;
-    font-size: 2rem; /* Adjust size as necessary */
-    margin-top: 1rem; /* Optional: Adds space above */
-    margin-bottom: 1rem; /* Adds space below */
+.md-typeset h4 {
+  font-weight: 600;
 }
 
-/* Center and style the inner Team header (inside team-section) */
-.team-section h2 {
-    text-align: center;
-    font-size: 1.5rem; /* Slightly smaller for differentiation */
-    margin-bottom: 0.5rem; /* Adds smaller spacing */
-    font-weight: bold; /* Make the team name bold */
+.md-typeset .headerlink {
+  font-weight: 400;
 }
 
-/* Make all h2 headers bold */
-h2, h3 {
-    font-weight: bold !important; /* Apply bold font style */
+/* Links in running text: green with a quiet underline, so that they are
+   recognisable without relying on colour alone. */
+.md-content .md-typeset :is(p, li, td, th, dd) a:not(.md-button, .headerlink, .footnote-backref) {
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  transition: color 125ms, text-decoration-color 125ms;
 }
 
-
-
-/* Make all h2 headers bold */
-h2, h3 {
-    font-weight: bold !important; /* Apply bold font style */
+.md-content .md-typeset :is(p, li, td, th, dd) a:not(.md-button, .headerlink, .footnote-backref):hover {
+  text-decoration-color: currentcolor;
 }
 
-
-.getting-started-box {
-    background-color: var(--md-primary-bg-color); /* Use theme's primary background color */
-    color: var(--md-primary-fg-color); /* Use theme's primary foreground color */
-    padding: 20px;
-    border-radius: 10px;
-    text-align: center;
-    margin: 20px auto;
-    max-width: 800px;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); /* Subtle shadow */
+.md-typeset hr {
+  border-bottom-color: var(--pgq-border);
 }
 
-.getting-started-box h2 {
-    font-size: 1.8rem;
-    margin-bottom: 10px;
-    color: var(--md-primary-fg-color); /* Inherit theme's text color */
+/* Buttons */
+.md-typeset .md-button {
+  border-radius: 2rem;
+  border-width: 1px;
+  font-weight: 600;
+  padding: 0.55em 1.35em;
+  transition: background-color 125ms, border-color 125ms, color 125ms;
 }
 
-.getting-started-box p {
-    font-size: 1rem;
-    margin-bottom: 20px;
+.md-typeset .md-button:not(.md-button--primary) {
+  background-color: var(--pgq-bg);
+  border-color: var(--pgq-border);
+  color: var(--pgq-ink);
 }
 
-.get-started-button {
-    display: inline-block;
-    background-color: var(--md-accent-bg-color); /* Theme's accent background */
-    color: var(--md-accent-fg-color); /* Theme's accent foreground */
-    text-decoration: none;
-    font-weight: bold;
-    padding: 10px 20px;
-    border-radius: 20px;
-    font-size: 1rem;
-    transition: background-color 0.3s, color 0.3s;
+.md-typeset .md-button:not(.md-button--primary):hover,
+.md-typeset .md-button:not(.md-button--primary):focus {
+  background-color: var(--pgq-green-soft);
+  border-color: var(--pgq-green);
+  color: var(--pgq-green);
 }
 
-.get-started-button:hover {
-    background-color: var(--md-accent-hover-bg-color); /* Subtle hover effect */
-    color: var(--md-accent-hover-fg-color); /* Subtle hover effect */
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  background-color: var(--pgq-green-strong);
+  border-color: var(--pgq-green-strong);
+  color: var(--md-primary-bg-color);
+}
+
+/* 7. Code
+   ========================================================================== */
+
+.md-typeset code {
+  border-radius: 0.25rem;
+}
+
+.md-typeset :not(pre) > code {
+  box-shadow: inset 0 0 0 1px var(--pgq-border);
+  padding: 0.05em 0.35em;
+}
+
+.md-typeset pre > code {
+  border: 1px solid var(--pgq-border);
+  border-radius: var(--pgq-radius);
+  padding: 0.85em 1.1em;
+}
+
+/* Query results and error messages (fences marked `.no-copy`): outlined
+   instead of filled and in one colour, so that output reads as output and is
+   not highlighted as if it were SQL. */
+.md-typeset .highlight.no-copy > pre > code {
+  background-color: transparent;
+  color: var(--pgq-muted);
+  line-height: 1.25;
+}
+
+.md-typeset .highlight.no-copy > pre > code span[class] {
+  color: inherit;
+  font-style: inherit;
+  font-weight: inherit;
+}
+
+/* An identifier in the first column of a table should not break mid-word. */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+}
+
+/* 8. Tables, admonitions, tabs
+   ========================================================================== */
+
+.md-typeset table:not([class]) {
+  border: 1px solid var(--pgq-border);
+  border-radius: var(--pgq-radius);
+  font-size: 0.7rem;
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--pgq-surface);
+  font-weight: 600;
+}
+
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  padding: 0.8em 1.1em;
+}
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: var(--pgq-radius);
+  border-width: 1px;
+  box-shadow: none;
+  font-size: 0.72rem;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-weight: 600;
+}
+
+/* The three kinds the site uses, in the palette's own colours. */
+.md-typeset :is(.admonition, details):is(.note, .abstract) {
+  --pgq-admonition: var(--pgq-green);
+  --pgq-admonition-soft: var(--pgq-green-soft);
+}
+
+.md-typeset :is(.admonition, details).warning {
+  --pgq-admonition: var(--pgq-amber-text);
+  --pgq-admonition-soft: var(--pgq-amber-soft);
+}
+
+.md-typeset :is(.admonition, details):is(.note, .abstract, .warning) {
+  border-color: var(--pgq-admonition); /* for browsers without color-mix() */
+  border-color: color-mix(in srgb, var(--pgq-admonition) 40%, transparent);
+}
+
+.md-typeset :is(.admonition, details):is(.note, .abstract, .warning):focus-within {
+  box-shadow: 0 0 0 0.2rem var(--pgq-admonition-soft);
+}
+
+.md-typeset :is(.note, .abstract, .warning) > :is(.admonition-title, summary) {
+  background-color: var(--pgq-admonition-soft);
+}
+
+.md-typeset :is(.note, .abstract, .warning) > :is(.admonition-title, summary)::before {
+  background-color: var(--pgq-admonition);
+}
+
+.md-typeset :is(.note, .abstract, .warning) > summary::after {
+  color: var(--pgq-admonition);
+}
+
+/* Content tabs */
+.md-typeset .tabbed-labels > label {
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.js .md-typeset .tabbed-labels::before {
+  background-color: var(--pgq-green);
+}
+
+/* Cards */
+.md-typeset .grid.cards > :is(ul, ol) > li,
+.md-typeset .grid > .card {
+  border: 1px solid var(--pgq-border);
+  border-radius: var(--pgq-radius-lg);
+  padding: 1rem 1.1rem;
+}
+
+.md-typeset .grid.cards > :is(ul, ol) > li:hover,
+.md-typeset .grid.cards > :is(ul, ol) > li:focus-within,
+.md-typeset .grid > .card:hover {
+  border-color: var(--pgq-border);
+  box-shadow: none;
+}
+
+.md-typeset .grid.cards > :is(ul, ol) > li > :first-child {
+  margin-top: 0;
+}
+
+.md-typeset .grid.cards > :is(ul, ol) > li > :last-child {
+  margin-bottom: 0;
+}
+
+/* 9. Landing page
+   ========================================================================== */
+
+.pgq-hero {
+  align-items: center;
+  background:
+    radial-gradient(48rem 22rem at 100% 0%, var(--pgq-green-soft), transparent 62%),
+    var(--pgq-surface);
+  border: 1px solid var(--pgq-border);
+  border-radius: var(--pgq-radius-lg);
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  margin: 0.2rem 0 2.6rem;
+  padding: 2.6rem 2.8rem;
+}
+
+.md-typeset .pgq-hero h1 {
+  font-size: 2.7rem;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  margin: 0 0 0.45em;
+}
+
+.md-typeset .pgq-hero h1 .headerlink {
+  display: none;
+}
+
+.md-typeset .pgq-hero__lead {
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 0 0 0.7em;
+}
+
+.md-typeset .pgq-hero__sub {
+  color: var(--pgq-muted);
+  margin: 0 0 1.6em;
+}
+
+.md-typeset .pgq-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.pgq-hero__art img {
+  display: block;
+  margin: 0 auto;
+  width: min(100%, 19rem);
+}
+
+[data-md-color-scheme="slate"] .pgq-hero__art img {
+  filter: invert(1);
+}
+
+@media screen and (max-width: 59.984375em) {
+  .pgq-hero {
+    gap: 1.4rem;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.6rem 1.3rem 1.8rem;
+  }
+
+  .pgq-hero__art {
+    order: -1;
+  }
+
+  .pgq-hero__art img {
+    margin: 0;
+    width: 8.5rem;
+  }
+
+  .md-typeset .pgq-hero h1 {
+    font-size: 2.1rem;
+  }
+}
+
+/* The feature cards and the documentation link cards come in fours and
+   eights: four in a row, then two, then one, so that no row is left with a
+   single card. */
+.md-typeset .pgq-features,
+.md-typeset .pgq-links {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media screen and (max-width: 59.984375em) {
+  .md-typeset .pgq-features,
+  .md-typeset .pgq-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 29.984375em) {
+  .md-typeset .pgq-features,
+  .md-typeset .pgq-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Feature cards: an icon in a tinted tile above the text. */
+
+.md-typeset .pgq-features > ul > li > p:first-child {
+  font-size: 0.82rem;
+}
+
+.md-typeset .pgq-features .twemoji {
+  background-color: var(--pgq-green-soft);
+  border-radius: var(--pgq-radius);
+  color: var(--pgq-green);
+  display: flex;
+  height: 2rem;
+  margin-bottom: 0.7rem;
+  padding: 0.42rem;
+  width: 2rem;
+}
+
+.md-typeset .pgq-features .twemoji svg {
+  height: 100%;
+  max-height: none;
+  width: 100%;
+}
+
+.md-typeset .pgq-features > ul > li > p + p {
+  color: var(--pgq-muted);
+  margin-top: 0.3em;
+}
+
+/* Link cards: the whole card is the link. */
+.md-typeset .pgq-links > ul > li {
+  position: relative;
+  transition: border-color 125ms, box-shadow 125ms, transform 125ms;
+}
+
+.md-typeset .pgq-links > ul > li:hover,
+.md-typeset .pgq-links > ul > li:focus-within {
+  border-color: var(--pgq-green);
+  box-shadow: var(--pgq-shadow);
+  transform: translateY(-1px);
+}
+
+.md-content .md-typeset .pgq-links > ul > li > p:first-child a {
+  color: var(--pgq-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.md-typeset .pgq-links > ul > li > p:first-child a::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.md-typeset .pgq-links > ul > li:hover > p:first-child a {
+  color: var(--pgq-green);
+}
+
+.md-typeset .pgq-links .twemoji {
+  color: var(--pgq-green);
+  margin-right: 0.2rem;
+}
+
+.md-typeset .pgq-links > ul > li > p + p {
+  color: var(--pgq-muted);
+  font-size: 0.72rem;
+  margin-top: 0.3em;
+}
+
+/* Team */
+.pgq-team {
+  align-items: center;
+  border: 1px solid var(--pgq-border);
+  border-radius: var(--pgq-radius-lg);
+  display: flex;
+  gap: 1.4rem;
+  max-width: 34rem;
+  padding: 1.2rem 1.4rem;
+}
+
+.pgq-team__photo {
+  border-radius: 50%;
+  flex: none;
+  height: 5.5rem;
+  object-fit: cover;
+  width: 5.5rem;
+}
+
+.md-typeset .pgq-team__name {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 0 0 0.2em;
+}
+
+.md-typeset .pgq-team__body > p {
+  margin: 0 0 0.5em;
+}
+
+.md-typeset .pgq-team__body > p:not([class]) {
+  color: var(--pgq-muted);
+  font-size: 0.74rem;
+}
+
+.md-typeset .pgq-team__links {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  gap: 0.3rem 1rem;
+  margin-bottom: 0;
+}
+
+.md-content .md-typeset p.pgq-team__links a {
+  text-decoration: none;
+}
+
+@media screen and (max-width: 29.984375em) {
+  .pgq-team {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+}
+
+/* 10. Page footer: report link, dates and authors
+   ========================================================================== */
+
+.md-typeset .pgq-report {
+  border-top: 1px solid var(--pgq-border);
+  color: var(--pgq-muted);
+  font-size: 0.72rem;
+  margin-top: 3rem;
+  padding-top: 1rem;
+}
+
+.md-typeset .pgq-report p {
+  margin: 0;
+}
+
+.md-typeset .pgq-report .twemoji {
+  margin-right: 0.15rem;
+}
+
+.md-source-file {
+  color: var(--pgq-muted);
+  margin-top: 0.8rem;
+}
+
+/* 11. Site footer
+   ========================================================================== */
+
+.md-footer {
+  border-top: 1px solid var(--pgq-border);
+}
+
+.md-footer__link {
+  margin-top: 0.8rem;
+}
+
+.md-footer__direction {
+  color: var(--pgq-muted);
+  opacity: 1;
+}
+
+.md-footer__title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.md-footer__link:hover {
+  opacity: 1;
+}
+
+.md-footer__link:hover .md-footer__title {
+  color: var(--pgq-green);
+}
+
+.md-footer-meta {
+  border-top: 1px solid var(--pgq-border);
+}
+
+.md-footer-meta__inner {
+  justify-content: flex-end;
+}
+
+.md-top {
+  border: 1px solid var(--pgq-border);
+  box-shadow: var(--pgq-shadow);
 }

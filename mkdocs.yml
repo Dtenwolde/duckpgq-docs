@@ -2,6 +2,9 @@ site_name: DuckPGQ
 site_url: https://duckpgq.org
 site_description: DuckDB community extension that adds support for SQL/PGQ and graph algorithms
 
+# Snippets are included into pages; they are not pages themselves.
+exclude_docs: |
+  _snippets/
 
 markdown_extensions:
   - pymdownx.highlight:
@@ -22,19 +25,28 @@ markdown_extensions:
   - admonition
   - codehilite
   - pymdownx.tabbed:
-      alternate_style: true 
+      alternate_style: true
+  - toc:
+      permalink: "#"
+      permalink_title: Link to this section
 
 nav:
   - Home: index.md
   - Documentation:
-    - SQL/PGQ: documentation/sql_pgq.md
-    - Graph Functions: documentation/graph_functions.md
-    - Property Graph: documentation/property_graph.md
-    - Pragmas: documentation/pragma.md
-    - Settings: documentation/settings.md
-    - Loading DuckPGQ: documentation/loading.md
-    - Building DuckPGQ: documentation/building_duckpgq.md
-    - Contribution & Setup Guide: documentation/contribution_guide.md
+    - Getting started:
+      - Loading DuckPGQ: documentation/loading.md
+      - SQL/PGQ: documentation/sql_pgq.md
+    - Querying graphs:
+      - Pattern Matching: documentation/pattern_matching.md
+      - Path-Finding: documentation/path_finding.md
+    - Reference:
+      - Property Graph: documentation/property_graph.md
+      - Graph Functions: documentation/graph_functions.md
+      - Pragmas: documentation/pragma.md
+      - Settings: documentation/settings.md
+    - Development:
+      - Building DuckPGQ: documentation/building_duckpgq.md
+      - Contribution & Setup Guide: documentation/contribution_guide.md
   - Guides:
     - GraphRAG with vss: guides/graphrag.md
   - Resources:
@@ -42,20 +54,30 @@ nav:
 
 theme:
   name: material
-  logo: assets/duckpgq-logo-circular.png
+  logo: assets/duckpgq-mark-small.png
   favicon: assets/duckpgq-logo-head.png
+  font:
+    text: Inter
+    code: JetBrains Mono
+  # The colours themselves are defined in docs/stylesheets/custom_css.css.
   palette:
     - media: "(prefers-color-scheme)"
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-auto
         name: Switch to light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
@@ -63,9 +85,16 @@ theme:
   features:
     - content.code.copy
     - content.code.select
+    - content.tabs.link
     - navigation.tabs
     - navigation.tabs.sticky
+    - navigation.sections
     - navigation.path
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
     - announce.dismiss
     - navigation.instant
     - navigation.instant.prefetch
@@ -91,6 +120,13 @@ plugins:
 
 extra:
   generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/cwida/duckpgq-extension
+      name: DuckPGQ on GitHub
+    - icon: fontawesome/brands/discord
+      link: https://discord.gg/8X95XHhQB7
+      name: DuckPGQ on Discord
 
 extra_css:
   - stylesheets/custom_css.css

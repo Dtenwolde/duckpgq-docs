@@ -25,6 +25,46 @@ WHERE name LIKE 'duckpgq%';
 
 Vertex join elimination relies on every edge referencing an existing vertex. This is checked when the property graph is created (see [Edges must reference existing vertices](property_graph.md#edges-must-reference-existing-vertices)), but not for rows modified afterwards.
 
+Vertex join elimination also needs the referenced key of the vertex table to be declared unique, with a `PRIMARY KEY` or `UNIQUE` constraint; uniqueness of the data alone is not enough. Tables created with `CREATE TABLE ... AS` have no constraints, so their vertex joins are kept. The constraint can be added after the property graph exists, for example:
+
+```sql
+ALTER TABLE Person ADD PRIMARY KEY (id);
+```
+
+The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for example a count over a `GRAPH_TABLE` that is left-joined to another table; `FULL OUTER` joins are not factorized.
+
+## Memory
+
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `dijkstra`, `astar` and `graph_coloring` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `pagerank`, `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+
+## Time limits and cancelling
+
+Path-finding (quantified edges, `ANY SHORTEST` and the path-finding functions) and the graph functions `pagerank`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `dijkstra` and `astar` can be cancelled while they run, for example with Ctrl+C in the DuckDB CLI or with `interrupt()` in a client API. They also stop at DuckDB's `max_execution_time` (in milliseconds). Each search notices the cancel or the deadline within a short amount of work, not instantly.
+
+For example, a shortest path along a line of 100,000 stops takes 99,999 steps, which does not fit in one second:
+
+```sql
+CREATE TABLE Stop AS SELECT range AS id FROM range(100000);
+CREATE TABLE Link AS SELECT id AS src, id + 1 AS dst FROM Stop WHERE id < 99999;
+CREATE PROPERTY GRAPH line
+  VERTEX TABLES (Stop)
+  EDGE TABLES (Link SOURCE KEY (src) REFERENCES Stop (id)
+                    DESTINATION KEY (dst) REFERENCES Stop (id));
+
+SET max_execution_time = 1000;
+
+FROM GRAPH_TABLE (line
+  MATCH p = ANY SHORTEST (a:Stop WHERE a.id = 0)-[l:Link]->*(b:Stop WHERE b.id = 99999)
+  COLUMNS (path_length(p) AS hops)
+);
+```
+
+```
+INTERRUPT Error: Query exceeded maximum execution time
+```
+
+`RESET max_execution_time;` removes the limit again.
+
 ## Grammar
 
 The SQL/PGQ syntax is enabled with DuckDB's `active_grammar_extensions` setting:

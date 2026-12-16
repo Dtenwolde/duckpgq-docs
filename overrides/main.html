@@ -1,8 +1,24 @@
 {% extends "base.html" %}
 
+{#-
+  Same as the theme's font block, except that it asks for the whole weight
+  range. The theme only requests 300, 400 and 700, and the stylesheet uses 500
+  and 600 for navigation and headings. The families come from `theme.font` in
+  mkdocs.yml; both have to be variable fonts on Google Fonts.
+-#}
+{% block fonts %}
+  {% if config.theme.font != false %}
+    {% set text = config.theme.font.text %}
+    {% set code = config.theme.font.code %}
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ text | replace(' ', '+') }}:ital,wght@0,400..800;1,400..800&family={{ code | replace(' ', '+') }}:ital,wght@0,400..700;1,400..700&display=fallback">
+    <style>:root{--md-text-font:"{{ text }}";--md-code-font:"{{ code }}"}</style>
+  {% endif %}
+{% endblock %}
+
 {% block announce %}
-<a href="https://discord.gg/8X95XHhQB7" target="_blank" style="text-decoration: none; display: inline-flex; align-items: center; color: #5865F2; font-size: 1rem;">
-  <span class="mdi mdi-discord" style="font-size: 1.5rem; margin-right: 8px;"></span>
+<a class="pgq-announce" href="https://discord.gg/8X95XHhQB7" target="_blank" rel="noopener">
+  <span class="twemoji">{% include ".icons/fontawesome/brands/discord.svg" %}</span>
   Join us on Discord!
 </a>
 {% endblock %}

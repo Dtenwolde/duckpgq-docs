@@ -4,6 +4,8 @@
 
 The first step in using SQL/PGQ is creating a property graph as a layer on top of your data. Property graphs are stored in the database, so they persist across sessions when you use a database file, and they are shared between connections. Like a view, a property graph does not copy any data: queries always read the current contents of the underlying tables.
 
+The definitions are kept in a table named `__duckpgq_internal`. DuckPGQ creates it on the first `CREATE PROPERTY GRAPH` or `ALTER PROPERTY GRAPH` in a database, and no other statement writes it: loading DuckPGQ and running queries, `DESCRIBE PROPERTY GRAPH`, `DROP PROPERTY GRAPH IF EXISTS` or [`PRAGMA show_property_graphs`](pragma.md#show_property_graphs) on a database without property graphs leave the database file unchanged. A `CREATE PROPERTY GRAPH` that fails its checks can still leave the empty table behind.
+
 !!! warning "Property graphs over attached databases"
     The definition of a property graph is stored in the database DuckDB was started with, even when you create the graph after `USE`-ing an attached database. A property graph defined on an attached database is therefore not saved in that database file. It is kept as long as the default database is: until the session ends for an in-memory database, or in the default database file otherwise.
 
@@ -87,6 +89,48 @@ EDGE TABLES (
         LABEL Books
 );
 ```
+
+The key and the columns it references must have the same number of columns. Otherwise the statement fails:
+
+```sql { .yaml .no-copy }
+Invalid Error: The DESTINATION KEY of edge table books has 1 column(s) (carrier), but REFERENCES Flight lists 2 column(s) (carrier, number)
+```
+
+An edge connects the vertices whose key matches it on all columns, also in path-finding (`->+`, `{n,m}`, `ANY SHORTEST`) and in the [graph functions](graph_functions.md). In the following graph a station is identified by its line and stop:
+
+```sql
+CREATE TABLE Station (line VARCHAR, stop INTEGER, name VARCHAR);
+INSERT INTO Station VALUES ('A', 1, 'Central'), ('A', 2, 'Harbour'), ('B', 1, 'Museum'), ('B', 2, 'Park');
+CREATE TABLE Track (from_line VARCHAR, from_stop INTEGER, to_line VARCHAR, to_stop INTEGER);
+INSERT INTO Track VALUES ('A', 1, 'A', 2), ('A', 2, 'B', 2), ('B', 1, 'B', 2);
+
+CREATE PROPERTY GRAPH metro
+VERTEX TABLES (Station)
+EDGE TABLES (
+  Track SOURCE KEY (from_line, from_stop) REFERENCES Station (line, stop)
+        DESTINATION KEY (to_line, to_stop) REFERENCES Station (line, stop)
+);
+
+FROM GRAPH_TABLE (metro
+  MATCH p = ANY SHORTEST (a:Station WHERE a.name = 'Central')-[t:Track]->+(b:Station)
+  COLUMNS (b.name, path_length(p) AS hops)
+) ORDER BY hops;
+```
+```sql { .yaml .no-copy }
+┌─────────┬───────┐
+│  name   │ hops  │
+│ varchar │ int64 │
+├─────────┼───────┤
+│ Harbour │     1 │
+│ Park    │     2 │
+└─────────┴───────┘
+```
+
+Some parts of DuckPGQ still use only the first key column:
+
+- The graph functions name each vertex in their result by the first column of its key, so two vertices can share a name there: `weakly_connected_component('metro', 'Station', 'Track')` returns the rows `A` and `B` twice each.
+- `dijkstra` takes its source as a single value and looks it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
+- A single undirected edge, `(a)-[t]-(b)`, reverses only the first column of the key, so it returns wrong pairs. Write the two directions as `(a)-[t]->(b)` and `(a)<-[t]-(b)` instead.
 
 ### Edges must reference existing vertices
 
@@ -232,9 +276,43 @@ The specifications allow several options:
 - `ALL PROPERTIES`: Allow all columns from the original table. This is the default when no properties are specified.
 - `NO PROPERTIES`: Allow no columns from the original table
 
-Referencing a column that is not a property results in an error, for example `Binder Error: Property x.email is never registered!`.
+A property in a `PROPERTIES` list can be given a name of its own with `AS`. Queries then refer to the property by that name, not by the column name, and a selected property is returned under its property name:
 
-A property in a `PROPERTIES` list can be given an alias (`PROPERTIES (firstName AS name)`). The alias is stored, but queries cannot use it yet; refer to the property by its column name.
+```sql
+CREATE TABLE University (id BIGINT PRIMARY KEY, name VARCHAR);
+INSERT INTO University VALUES (10, 'UvA'), (11, 'VU');
+
+CREATE PROPERTY GRAPH campus
+VERTEX TABLES (University PROPERTIES (id, name AS uni_name) LABEL Uni);
+
+FROM GRAPH_TABLE (campus
+  MATCH (u:Uni)
+  COLUMNS (u.uni_name)
+)
+ORDER BY uni_name;
+```
+
+```sql { .yaml .no-copy }
+┌──────────┐
+│ uni_name │
+│ varchar  │
+├──────────┤
+│ UvA      │
+│ VU       │
+└──────────┘
+```
+
+Referencing something that is not a property of the element results in an error that lists the properties the element has:
+
+```sql
+FROM GRAPH_TABLE (campus MATCH (u:Uni) COLUMNS (u.name));
+```
+
+```sql { .yaml .no-copy }
+Binder Error: Property u.name is never registered! Element u (label Uni) exports properties id, uni_name
+```
+
+A property can also be written without its element variable, as `uni_name`, when exactly one element of the pattern has a property of that name. When several have it, qualify it with the element variable.
 
 ### Label
 
@@ -271,25 +349,64 @@ LIMIT 1;
 
 Vertex and edge tables can be qualified with a schema or an attached database, for example `VERTEX TABLES (s.Person)`. The property graph name can be qualified too: `CREATE PROPERTY GRAPH s.snb ...` creates the graph in schema `s`. Unqualified graphs are created in the `main` schema.
 
-Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `DROP`, `DESCRIBE` or `SUMMARIZE`, has to match the catalog and schema the graph was created in.
+Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `ALTER`, `DROP`, `DESCRIBE`, `SUMMARIZE` or a [graph function](graph_functions.md#naming-the-graph), has to match the catalog and schema the graph was created in.
+
+The catalog of a graph is the current name of its database, not the name the database had when the graph was created. After you copy or rename the database file, or move it with `EXPORT DATABASE` and `IMPORT DATABASE`, the graph is found under the new name. For a graph created in `first.db`, exported and imported into `second.db`:
+
+```sql
+EXPORT DATABASE 'export_dir';
+-- start DuckDB with second.db and load DuckPGQ
+IMPORT DATABASE 'export_dir';
+SELECT count(*) FROM GRAPH_TABLE (second.main.g MATCH (p:Person) COLUMNS (p.id));
+```
+
+```sql { .yaml .no-copy }
+┌──────────────┐
+│ count_star() │
+│    int64     │
+├──────────────┤
+│            2 │
+└──────────────┘
+```
+
+`DESCRIBE PROPERTY GRAPH g` reports `second` as `property_graph_catalog`, and the old name no longer resolves: `first.main.g` fails with `Property graph "first".main.g does not exist`. A graph created on another attached database, as in `CREATE PROPERTY GRAPH other.main.og ...`, keeps that database's name. A graph defined with an earlier version of DuckPGQ keeps the name of the database it was created in until it is written again, with `ALTER PROPERTY GRAPH` or by dropping and creating it.
 
 Temporary property graphs (`CREATE TEMPORARY PROPERTY GRAPH`) are not supported.
 
 ## DESCRIBE
 
-Once you have created a property graph, you can use `DESCRIBE PROPERTY GRAPH` to show information about it, such as the table name, label, and in the case of edge tables their source and destination keys. `DESC PROPERTY GRAPH` and `SHOW PROPERTY GRAPH` are equivalent. For the property graph `snb` created above, the output will be:
+Once you have created a property graph, you can use `DESCRIBE PROPERTY GRAPH` to show information about it. `DESC PROPERTY GRAPH` and `SHOW PROPERTY GRAPH` are equivalent. It returns one row per vertex and edge table, with these columns:
 
-```sql { .yaml .no-copy }
-┌────────────────┬─────────────────────┬─────────┬─────────────────┬──────────────┬───────────┬─────────────┬───────────────────┬────────────────┬────────────────┬───────────────┬────────────┬─────────┬─────────┐
-│ property_graph │     table_name      │  label  │ is_vertex_table │ source_table │ source_pk │  source_fk  │ destination_table │ destination_pk │ destination_fk │ discriminator │ sub_labels │ catalog │ schema  │
-│    varchar     │       varchar       │ varchar │     boolean     │   varchar    │ varchar[] │  varchar[]  │      varchar      │   varchar[]    │   varchar[]    │    varchar    │ varchar[]  │ varchar │ varchar │
-├────────────────┼─────────────────────┼─────────┼─────────────────┼──────────────┼───────────┼─────────────┼───────────────────┼────────────────┼────────────────┼───────────────┼────────────┼─────────┼─────────┤
-│ snb            │ Person              │ Person  │ true            │ NULL         │ NULL      │ NULL        │ NULL              │ NULL           │ NULL           │ NULL          │ NULL       │ NULL    │         │
-│ snb            │ Person_knows_person │ Knows   │ false           │ Person       │ [id]      │ [Person1Id] │ Person            │ [id]           │ [Person2Id]    │ NULL          │ NULL       │ NULL    │         │
-└────────────────┴─────────────────────┴─────────┴─────────────────┴──────────────┴───────────┴─────────────┴───────────────────┴────────────────┴────────────────┴───────────────┴────────────┴─────────┴─────────┘
+- `property_graph`, `property_graph_catalog`, `property_graph_schema`: the graph and where it is stored.
+- `is_vertex_table`, and `table_catalog`, `table_schema`, `table_name`: the table, as it resolves in the database.
+- `label`, and for [inheritance](#inheritance) the `discriminator` column and the `sub_labels`.
+- For edge tables, of the source and the destination: the vertex table (`source_table_catalog`, `source_table_schema`, `source_table`), its label (`source_label`), and the key columns (`source_pk` in the vertex table, `source_fk` in the edge table); the same with `destination_`.
+- `properties`: a list of structs with the `name` of each property, the `column_name` it reads and its `type`.
+
+The statement can be used as a subquery, so you can select what you need. For the property graph `snb` created above:
+
+```sql
+SELECT table_name, label, is_vertex_table, source_label, source_fk, destination_label, destination_fk
+FROM (DESCRIBE PROPERTY GRAPH snb);
 ```
 
-The `DESCRIBE` statement can be used as a subquery, for example `FROM (DESCRIBE PROPERTY GRAPH snb) WHERE NOT is_vertex_table`. The same information is available through the table function `describe_property_graph('snb')`.
+```sql { .yaml .no-copy }
+┌─────────────────────┬─────────┬─────────────────┬──────────────┬─────────────┬───────────────────┬────────────────┐
+│     table_name      │  label  │ is_vertex_table │ source_label │  source_fk  │ destination_label │ destination_fk │
+│       varchar       │ varchar │     boolean     │   varchar    │  varchar[]  │      varchar      │   varchar[]    │
+├─────────────────────┼─────────┼─────────────────┼──────────────┼─────────────┼───────────────────┼────────────────┤
+│ Person              │ Person  │ true            │ NULL         │ NULL        │ NULL              │ NULL           │
+│ Person_knows_person │ Knows   │ false           │ Person       │ [Person1Id] │ Person            │ [Person2Id]    │
+└─────────────────────┴─────────┴─────────────────┴──────────────┴─────────────┴───────────────────┴────────────────┘
+```
+
+The same information is available through the table function `describe_property_graph('snb')`. To list the properties of one table:
+
+```sql
+SELECT table_name, unnest(properties, recursive := true)
+FROM describe_property_graph('snb')
+WHERE table_name = 'Person';
+```
 
 ## SUMMARIZE
 
@@ -335,8 +452,62 @@ Adding `IF EXISTS` will not throw an error if `<property graph name>` does not e
 Omitting this will result in a `Binder Error` if the `<property graph name>` does not exist.
 
 ## ALTER
-To be supported in a future version.
-For now, use `CREATE OR REPLACE PROPERTY GRAPH` to change the definition of a property graph.
+
+`ALTER PROPERTY GRAPH` adds and drops vertex and edge tables, and adds and drops properties, without redefining the whole graph:
+
+```sql
+ALTER PROPERTY GRAPH <property graph name> ADD VERTEX TABLES ( <vertex table> [, ...] ) [ ADD EDGE TABLES ( <edge table> [, ...] ) ];
+ALTER PROPERTY GRAPH <property graph name> ADD EDGE TABLES ( <edge table> [, ...] );
+ALTER PROPERTY GRAPH <property graph name> DROP { VERTEX | EDGE } TABLES ( <table name> [, ...] ) [ CASCADE | RESTRICT ];
+ALTER PROPERTY GRAPH <property graph name> ALTER { VERTEX | EDGE } TABLE <table name>
+    ALTER LABEL <label> ADD PROPERTIES ( <column> [ AS <property name> ] [, ...] );
+ALTER PROPERTY GRAPH <property graph name> ALTER { VERTEX | EDGE } TABLE <table name>
+    ALTER LABEL <label> DROP PROPERTIES ( <property name> [, ...] ) [ CASCADE | RESTRICT ];
+```
+
+Tables added with `ALTER` are written as in [`CREATE`](#create) and checked in the same way, including the check that [edges reference existing vertices](#edges-must-reference-existing-vertices). An added edge table can reference vertex tables that are already in the graph. For example, to add companies and who works where to a graph `school` that has a `Student` vertex table:
+
+```sql
+CREATE TABLE Company (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE workAt (student_id BIGINT, company_id BIGINT);
+
+ALTER PROPERTY GRAPH school
+  ADD VERTEX TABLES (Company)
+  ADD EDGE TABLES (
+    workAt SOURCE KEY (student_id) REFERENCES Student (id)
+           DESTINATION KEY (company_id) REFERENCES Company (id)
+           LABEL WorksAt
+  );
+```
+
+Element tables are named by their table name (not by their label or alias), qualified with a schema or catalog when tables of several schemas share the name.
+
+- `DROP VERTEX TABLES` is `RESTRICT` by default: it fails while an edge table references the vertex table, with `Binder Error: Cannot drop vertex table "Company" of property graph school: edge table "workAt" references it. Drop the edge table first or use CASCADE`. With `CASCADE`, those edge tables are dropped too. The last vertex table of a graph cannot be dropped; use [`DROP PROPERTY GRAPH`](#drop) instead.
+- Properties belong to the table, so `<label>` may be its label or one of its [sublabels](#inheritance). Property names must be unique within a table, but one column can be added under several names. For example, `ALTER PROPERTY GRAPH school ALTER VERTEX TABLE Company ALTER LABEL Company ADD PROPERTIES (name AS company_name);` lets queries use `c.company_name`.
+- Views that use a property or a table are not tracked, so `RESTRICT` on `DROP PROPERTIES` does not fail for them; such a view fails when it is next queried.
+- Adding and dropping labels (`ADD LABEL`, `DROP LABEL`) is not supported.
+
+## Transactions
+
+`CREATE`, `ALTER` and `DROP PROPERTY GRAPH` take part in the transaction they run in. The change is visible at once on the connection that made it, and to other connections when the transaction commits. `ROLLBACK` restores the previous definition:
+
+```sql
+BEGIN;
+DROP PROPERTY GRAPH campus;
+ROLLBACK;
+PRAGMA show_property_graphs;
+```
+
+```sql { .yaml .no-copy }
+┌────────────────┐
+│ property_graph │
+│    varchar     │
+├────────────────┤
+│ campus         │
+└────────────────┘
+```
+
+When two transactions change the same property graph at the same time, no conflict is reported: the one that commits last wins.
 
 ## Listing property graphs
 
