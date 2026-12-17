@@ -33,6 +33,23 @@ ALTER TABLE Person ADD PRIMARY KEY (id);
 
 The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for example a count over a `GRAPH_TABLE` that is left-joined to another table; `FULL OUTER` joins are not factorized.
 
+A join is not factorized either when the aggregate above it, or a projection or filter between the two, contains a volatile function such as `nextval` or `random()`. Such a function runs once per joined row, as it does with `duckpgq_factorized_joins = false`. For example, a sequence used over a join of 100,000 rows counts to 100,000:
+
+```sql
+CREATE TABLE t AS SELECT range % 10 AS k FROM range(1000);
+CREATE SEQUENCE seq;
+SELECT max(n) FROM (SELECT nextval('seq') AS n FROM t t1 JOIN t t2 ON t1.k = t2.k);
+```
+
+```
+┌────────┐
+│ max(n) │
+│ int64  │
+├────────┤
+│ 100000 │
+└────────┘
+```
+
 ## Memory
 
 The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation` and `leiden` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
