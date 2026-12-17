@@ -129,7 +129,7 @@ FROM GRAPH_TABLE (metro
 Some parts of DuckPGQ still use only the first key column:
 
 - The graph functions name each vertex in their result by the first column of its key, so two vertices can share a name there: `weakly_connected_component('metro', 'Station', 'Track')` returns the rows `A` and `B` twice each.
-- `dijkstra` and `k_hop_neighborhood` take their source as a single value and look it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
+- `dijkstra`, `bellman_ford` and `k_hop_neighborhood` take their source as a single value and look it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
 - A single undirected edge, `(a)-[t]-(b)`, reverses only the first column of the key, so it returns wrong pairs. Write the two directions as `(a)-[t]->(b)` and `(a)<-[t]-(b)` instead.
 
 ### Edges must reference existing vertices
