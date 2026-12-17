@@ -114,7 +114,7 @@ ORDER BY name;
 └─────────┴───────────────────────────────────────┴───────┘
 ```
 
-`element_id` is not available for the variable of a quantified edge, nor for an undirected edge `-[e]-`. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](path_finding.md#retrieving-the-path)).
+`element_id` is not available for the variable of a quantified edge. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](path_finding.md#retrieving-the-path)).
 
 ## Vertices without a label
 
@@ -226,6 +226,29 @@ DuckPGQ also supports the following edge types:
 - Left-right-directed edge: `()<-[]->()`
     - The relationship must exist in both directions.
 
+An any-directed edge matches each stored edge once in each direction, but its variable always stands for the row as it is stored: `k.src` and `k.dst` are the stored keys, also when the edge is traversed from its destination to its source, and `element_id(k)` is the edge's own `rowid`. With the `school` graph from [Element syntax](#element-syntax), the students Cas knows, in either direction:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  COLUMNS (b.name, k.src, k.dst, element_id(k) AS edge)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────┬───────┬───────────────────────────────────────┐
+│  name   │  src  │  dst  │                 edge                  │
+│ varchar │ int64 │ int64 │ struct("label" varchar, rowid bigint) │
+├─────────┼───────┼───────┼───────────────────────────────────────┤
+│ Ana     │     1 │     3 │ {'label': Knows, 'rowid': 3}          │
+│ Ben     │     2 │     3 │ {'label': Knows, 'rowid': 1}          │
+│ Dee     │     3 │     4 │ {'label': Knows, 'rowid': 2}          │
+└─────────┴───────┴───────┴───────────────────────────────────────┘
+```
+
+Ana and Ben are reached against the direction of their edge, so `src` and `dst` are not `a` and `b` there. A filter such as `WHERE k.src = 1` tests the stored value and keeps the matches in both directions. To know which way an edge was traversed, compare its keys with the vertices, for example `k.src = a.id`.
+
 ## Filtering on the whole pattern
 
 Besides the element-local `WHERE`, a `WHERE` clause after the pattern can refer to all variables in the pattern, including edges:
@@ -269,6 +292,8 @@ FROM GRAPH_TABLE (snb
 ## The COLUMNS clause
 
 `COLUMNS` selects the columns returned by the `GRAPH_TABLE` and accepts any expression over the pattern variables, including aliases (`b.firstName AS friend`) and stars (`b.*`).
+
+A star selects the properties of the elements it covers. A star over an element without properties, such as an edge table declared with `NO PROPERTIES`, selects nothing, and a `COLUMNS` that is left without columns fails with `Binder Error: COLUMNS selects no column: the elements its stars cover export no properties`.
 
 The `COLUMNS` clause is optional. Without it, the columns of every named vertex in the pattern are returned. Duplicate column names get a suffix, for example `firstName` and `firstName_1`.
 
@@ -328,7 +353,6 @@ The limits:
 - The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
 - A path variable with the same name as an element variable means the path.
 - Inside a lambda, a parameter with the same name as an element variable hides the element.
-- A whole undirected edge `-[e]-` has the columns of the edge table with the values of the edge as it is traversed, the same that `e.src` and `e.dst` return.
 - On the unmatched side of an optional edge the element is a struct whose fields are all `NULL`, not `NULL` itself (see [Optional edges](#optional-edges)).
 
 ## Optional edges
