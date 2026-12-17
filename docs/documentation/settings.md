@@ -35,11 +35,11 @@ The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for e
 
 ## Memory
 
-The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring` and `label_propagation` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation` and `leiden` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
 
 ## Time limits and cancelling
 
-Path-finding (quantified edges, `ANY SHORTEST` and the path-finding functions) and the graph functions `pagerank`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `dijkstra`, `astar` and `k_hop_neighborhood` can be cancelled while they run, for example with Ctrl+C in the DuckDB CLI or with `interrupt()` in a client API. They also stop at DuckDB's `max_execution_time` (in milliseconds). Each search notices the cancel or the deadline within a short amount of work, not instantly.
+Path-finding (quantified edges, `ANY SHORTEST` and the path-finding functions) and the graph functions `pagerank`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `dijkstra`, `astar`, `k_hop_neighborhood` and `leiden` can be cancelled while they run, for example with Ctrl+C in the DuckDB CLI or with `interrupt()` in a client API. They also stop at DuckDB's `max_execution_time` (in milliseconds). Each search notices the cancel or the deadline within a short amount of work, not instantly.
 
 For example, a shortest path along a line of 100,000 stops takes 99,999 steps, which does not fit in one second:
 
