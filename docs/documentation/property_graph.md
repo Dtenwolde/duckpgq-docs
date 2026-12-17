@@ -126,11 +126,34 @@ FROM GRAPH_TABLE (metro
 └─────────┴───────┘
 ```
 
+An undirected edge, `(a)-[t]-(b)`, follows each track in both directions. The key columns of `t` hold the edge as it is traversed, so on a track walked backwards the source and destination columns are swapped:
+
+```sql
+FROM GRAPH_TABLE (metro
+  MATCH (a:Station WHERE a.name = 'Park')-[t:Track]-(b:Station)
+  COLUMNS (b.name, t.from_line, t.from_stop, t.to_line, t.to_stop)
+) ORDER BY name;
+```
+```sql { .yaml .no-copy }
+┌─────────┬───────────┬───────────┬─────────┬─────────┐
+│  name   │ from_line │ from_stop │ to_line │ to_stop │
+│ varchar │  varchar  │   int32   │ varchar │  int32  │
+├─────────┼───────────┼───────────┼─────────┼─────────┤
+│ Harbour │ B         │         2 │ A       │       2 │
+│ Museum  │ B         │         2 │ B       │       1 │
+└─────────┴───────────┴───────────┴─────────┴─────────┘
+```
+
+An undirected edge needs a source key and a destination key with the same number of columns. Over `books` in the `travel` graph above, whose source key has one column and destination key two, `(p:Passenger)-[b:Books]-(f:Flight)` fails:
+
+```sql { .yaml .no-copy }
+Not implemented Error: Undirected edge pattern over edge table books, whose source key has 1 columns and destination key 2: the keys cannot be swapped
+```
+
 Some parts of DuckPGQ still use only the first key column:
 
 - The graph functions name each vertex in their result by the first column of its key, so two vertices can share a name there: `weakly_connected_component('metro', 'Station', 'Track')` returns the rows `A` and `B` twice each.
 - `dijkstra` and `k_hop_neighborhood` take their source as a single value and look it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
-- A single undirected edge, `(a)-[t]-(b)`, reverses only the first column of the key, so it returns wrong pairs. Write the two directions as `(a)-[t]->(b)` and `(a)<-[t]-(b)` instead.
 
 ### Edges must reference existing vertices
 
