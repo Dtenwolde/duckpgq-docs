@@ -13,6 +13,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - K-hop neighborhood (ego network) of one source
 - Graph Coloring
 - Community detection by label propagation
+- K-core decomposition (core number of each node)
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -72,7 +73,7 @@ Binder Error: Edge table StudyAt has destination table University, expected Stud
 
 With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
-An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
+An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, gets colour 0 from `graph_coloring`, and has core number 0 from `k_core`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
 
 ```sql
 CREATE TABLE City (id INTEGER PRIMARY KEY, name VARCHAR);
@@ -460,6 +461,55 @@ Invalid Input Error: The seed of label_propagation must be a non-negative intege
 ```
 
 The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. A node without edges forms a community of its own. Edges have no weights.
+
+## K-core
+
+The `k_core` function computes the core number of every node. The k-core of a graph is the largest group of nodes in which every node has at least `k` neighbors inside the group; the core number of a node is the largest `k` for which it belongs to the k-core. A high core number marks a node in a densely connected part of the graph, while nodes on the fringe, such as the end of a chain, get a low one.
+
+```sql
+SELECT *
+FROM k_core('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and **core_number**, a `BIGINT`. In a club where Ann, Bob, Cy and Di are all friends with each other, Di is also in a triangle with Ed and Flo, and Gus has no friends:
+
+```sql
+CREATE TABLE Member (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Member VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo'), (7, 'Gus');
+CREATE TABLE Friend (src INTEGER, dst INTEGER);
+INSERT INTO Friend VALUES (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4), (4, 5), (5, 6), (6, 4);
+
+CREATE PROPERTY GRAPH club
+  VERTEX TABLES (Member)
+  EDGE TABLES (
+    Friend SOURCE KEY (src) REFERENCES Member (id)
+           DESTINATION KEY (dst) REFERENCES Member (id)
+  );
+
+SELECT m.name, k.core_number
+FROM k_core('club', 'Member', 'Friend') k
+JOIN Member m ON m.id = k.id
+ORDER BY m.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────────┐
+│  name   │ core_number │
+│ varchar │    int64    │
+├─────────┼─────────────┤
+│ Ann     │           3 │
+│ Bob     │           3 │
+│ Cy      │           3 │
+│ Di      │           3 │
+│ Ed      │           2 │
+│ Flo     │           2 │
+│ Gus     │           0 │
+└─────────┴─────────────┘
+```
+
+The four friends form a 3-core: each has three friends among them. Ed and Flo each have two friends, so they are in the 2-core but not in the 3-core, and Gus, without edges, gets 0. To keep only the k-core itself, filter on the core number, for example `WHERE k.core_number >= 3`, which here returns Ann, Bob, Cy and Di.
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once (also in the opposite direction) counts once, and an edge from a node to itself is ignored. The result is the same on every run and for every thread count.
 
 ## PageRank
 
