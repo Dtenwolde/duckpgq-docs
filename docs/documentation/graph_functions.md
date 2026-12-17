@@ -484,7 +484,7 @@ The query returns a result with two columns:
 
 This calculation assumes a directed edge table.
 The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
-The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes.
+The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes. The ranks are computed once per query, so the scores are the same whatever the number of threads (`SET threads = ...`).
 
 Example query:
 
