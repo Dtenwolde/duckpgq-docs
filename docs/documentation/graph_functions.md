@@ -8,6 +8,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Weakly Connected Component
 - Strongly Connected Component
 - PageRank
+- Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
 - Weighted shortest paths from one source with negative weights (Bellman-Ford)
 - Cheapest path between two nodes, guided by coordinates (A*)
@@ -579,6 +580,59 @@ ORDER BY id;
 │     4 │   0.2138 │
 └───────┴──────────┘
 ```
+
+## Community Detection (Leiden)
+
+The `leiden` function divides the nodes into **communities**: groups of nodes with many edges between them and few edges to the rest of the graph. It runs the Leiden algorithm, which maximises modularity and guarantees that each community is connected.
+
+```sql
+SELECT *
+FROM leiden('<property graph>', '<vertex label>', '<edge label>' [, resolution := <number>]);
+```
+
+- `<property graph>`, `<vertex label>`, `<edge label>`: as for the functions above.
+- `resolution` (optional, default `1.0`): a positive number. A higher resolution gives more and smaller communities, a lower one fewer and larger communities.
+
+The query returns the **primary key** of the vertex table and a **community** number. Communities are numbered `0, 1, 2, …` in the order of their first node by `rowid`. A node without edges forms a community of its own. Edge direction is ignored, every edge counts once (duplicate edges and edges in both directions do not add weight), and edge weights are not supported. The edge table must connect the vertex table to itself. The result is the same on every run and for every number of threads.
+
+The following example has two triangles joined by one edge, and one person without edges:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo'), (7, 'Gus');
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (2, 3), (3, 1), (3, 4), (4, 5), (5, 6), (6, 4);
+
+CREATE PROPERTY GRAPH friends
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id)
+          LABEL Knows
+  );
+
+SELECT p.name, l.community
+FROM leiden('friends', 'Person', 'Knows') l
+JOIN Person p ON p.id = l.id
+ORDER BY p.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────┐
+│  name   │ community │
+│ varchar │   int64   │
+├─────────┼───────────┤
+│ Ann     │         0 │
+│ Bob     │         0 │
+│ Cy      │         0 │
+│ Di      │         1 │
+│ Ed      │         1 │
+│ Flo     │         1 │
+│ Gus     │         2 │
+└─────────┴───────────┘
+```
+
+Each triangle is a community, and Gus, who has no edges, is a community alone. With `resolution := 0.01` the two triangles merge into community `0`, and Gus gets community `1`. A resolution that is zero, negative, `NULL` or not finite is an error: `The resolution of leiden must be a positive number, got 0.0.`
 
 ## Combining Graph Functions
 
