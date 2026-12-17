@@ -51,7 +51,30 @@ The bounds `n` and `m` are unsigned integer literals. A decimal or float bound s
 
 Quantifiers can be used on edges with any direction, for example `-[k:Knows]-*` to search the graph as undirected.
 
-A lower bound of 0 also matches the source vertex itself as a path of length 0, and `{0,0}` matches only that: the vertices on both sides are the same, and the path has length 0 and no edges. Quantifiers with an upper bound of 1 (`{0,1}`, `{,1}`) currently match only paths of length 1. The `?` after an edge is not a quantifier but makes the edge [optional](pattern_matching.md#optional-edges).
+A lower bound of 0 also matches the source vertex itself as a path of length 0, and `{0,0}` matches only that: the vertices on both sides are the same, and the path has length 0 and no edges. The `?` after an edge is not a quantifier but makes the edge [optional](pattern_matching.md#optional-edges).
+
+`{0,1}` (also written `{,1}`) matches the edge taken once or not at all, so it returns the rows of the edge and, for each source vertex, the row where the vertex after the edge is the source vertex itself. In that zero-length row the edge variable and its properties are `NULL`; the same holds for the edge variable of `{0,0}`. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax):
+
+```sql
+FROM GRAPH_TABLE (school
+    MATCH (a:Student WHERE a.name = 'Ana')-[k:Knows]->{0,1}(b:Student)
+    COLUMNS (b.name, k.since)
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────┐
+│  name   │ since │
+│ varchar │ int32 │
+├─────────┼───────┤
+│ Ana     │  NULL │
+│ Ben     │  2019 │
+│ Cas     │  2020 │
+└─────────┴───────┘
+```
+
+The zero-length row needs the vertices on both sides of the edge to be in the same table. `(a:Student)-[s:StudyAt]->{0,1}(x:Student|University)` returns each student's university and the student itself. A vertex without a label next to a `{0,1}` edge gets its table from the edge alone, so `(a:Student)-[s:StudyAt]->{0,1}(x)` binds `x` to `University` and has no zero-length rows. With `ANY SHORTEST`, the zero-length row has `path_length(p)` 0, also for a vertex with an edge to itself. A pattern can have at most ten `{0,1}` edges; with label disjunctions, fewer.
 
 DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
 

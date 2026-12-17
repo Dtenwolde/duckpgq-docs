@@ -325,7 +325,7 @@ FROM GRAPH_TABLE (things
 
 The limits:
 
-- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. This does not apply to `{0,1}` and `{0,0}`, whose edge can be returned as a whole, with `NULL` fields on a path of length 0. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
 - A path variable with the same name as an element variable means the path.
 - Inside a lambda, a parameter with the same name as an element variable hides the element.
 - A whole undirected edge `-[e]-` has the columns of the edge table with the values of the edge as it is traversed, the same that `e.src` and `e.dst` return.
@@ -363,4 +363,4 @@ The limits of optional edges:
 - The variables of the optional edge and of the vertex after it cannot occur anywhere else in the `MATCH`.
 - An optional edge cannot be part of a path that has a path variable (`p = ...`).
 
-`?` makes an edge optional only when it follows the edge directly; the quantifier `{0,1}` is not optional in this sense (see [Quantifiers](path_finding.md#quantifiers)). `OPTIONAL MATCH` is not supported.
+`?` makes an edge optional only when it follows the edge directly; the quantifier `{0,1}` is not optional in this sense: it keeps no rows without an edge, but adds a row where the vertex after the edge is the vertex before it (see [Quantifiers](path_finding.md#quantifiers)). `OPTIONAL MATCH` is not supported.
