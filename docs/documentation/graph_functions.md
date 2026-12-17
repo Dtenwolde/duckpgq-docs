@@ -279,6 +279,8 @@ ORDER BY d.distance, c.name;
 
 Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
 
+Inside a `GRAPH_TABLE`, the same distances are written as `ANY CHEAPEST` with a `COST` on the edge; see [Cheapest paths](path_finding.md#cheapest-paths).
+
 ## Cheapest path between two nodes (A*)
 
 The `astar` function finds the cheapest path from one source node to one target node. Where `dijkstra` computes the distance to every node, `astar` is for a single pair: it uses the coordinates of the nodes to search toward the target first, so it usually looks at far fewer nodes, for example on a road network.
