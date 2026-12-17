@@ -35,7 +35,7 @@ The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for e
 
 ## Memory
 
-The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `dijkstra`, `bellman_ford`, `astar`, `k_hop_neighborhood`, `graph_coloring` and `label_propagation` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `pagerank`, `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `bellman_ford`, `astar`, `k_hop_neighborhood`, `graph_coloring` and `label_propagation` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
 
 ## Time limits and cancelling
 
