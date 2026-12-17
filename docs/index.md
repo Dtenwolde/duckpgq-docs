@@ -401,7 +401,7 @@ Lead Developer of DuckPGQ and PhD student at CWI specializing in graph analytics
 </div>
 
 !!! warning "Work in progress"
-    DuckPGQ is currently a **research project** and still a **work in progress**. While we encourage you to explore and experiment with it, please be aware that there may be **bugs**, incomplete features, or unexpected behaviour.
+    DuckPGQ is still a **work in progress**. While we encourage you to explore and experiment with it, please be aware that there may be **bugs**, incomplete features, or unexpected behaviour.
 
     We greatly appreciate any feedback or bug reports that help us improve and evolve the extension. Feel free to share your experiences!
 
