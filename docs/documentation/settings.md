@@ -52,7 +52,7 @@ SELECT max(n) FROM (SELECT nextval('seq') AS n FROM t t1 JOIN t t2 ON t1.k = t2.
 
 ## Memory
 
-The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation` and `leiden` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `weakly_connected_component`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation` and `leiden` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
 
 ## Time limits and cancelling
 
