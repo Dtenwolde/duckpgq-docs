@@ -5,6 +5,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 **Supported algorithms:**
 
 - Local Clustering Coefficient
+- Triangle Count
 - Weakly Connected Component
 - Strongly Connected Component
 - PageRank
@@ -73,7 +74,7 @@ Binder Error: Edge table StudyAt has destination table University, expected Stud
 
 With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
-An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
+An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0 and a triangle count of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
 
 ```sql
 CREATE TABLE City (id INTEGER PRIMARY KEY, name VARCHAR);
@@ -165,6 +166,68 @@ ORDER BY id;
 ```
 
 Person 3 has the neighbours 1, 2 and 4, of which only 1 and 2 are linked: one link out of three possible ones. Its self-loop is not counted.
+
+## Triangle Count
+
+The `triangle_count` function counts, for each node, the **triangles** it belongs to: the pairs of its neighbours that are also neighbours of each other.
+
+```sql
+SELECT *
+FROM triangle_count('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and **triangles**, a `BIGINT`. The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. A node without edges gets 0.
+
+The following example has the triangles Ann–Bob–Cy and Ann–Cy–Di, and Ed, who knows Di and himself:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo');
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (2, 3), (3, 1), (1, 4), (4, 3), (4, 5), (5, 5), (2, 1);
+
+CREATE PROPERTY GRAPH g
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id)
+  );
+
+SELECT p.name, t.triangles
+FROM triangle_count('g', 'Person', 'Knows') t
+JOIN Person p ON p.id = t.id
+ORDER BY p.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────┐
+│  name   │ triangles │
+│ varchar │   int64   │
+├─────────┼───────────┤
+│ Ann     │         2 │
+│ Bob     │         1 │
+│ Cy      │         2 │
+│ Di      │         1 │
+│ Ed      │         0 │
+│ Flo     │         0 │
+└─────────┴───────────┘
+```
+
+The edge from Bob back to Ann does not add a triangle, nor does Ed's self-loop. Each triangle is counted at its three nodes, so the number of triangles in the whole graph is the sum divided by three:
+
+```sql
+SELECT sum(triangles) // 3 AS triangles
+FROM triangle_count('g', 'Person', 'Knows');
+```
+
+```sql { .yaml .no-copy }
+┌───────────┐
+│ triangles │
+│  int128   │
+├───────────┤
+│         2 │
+└───────────┘
+```
 
 ## Weakly Connected Component
 
