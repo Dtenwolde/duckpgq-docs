@@ -33,6 +33,35 @@ ALTER TABLE Person ADD PRIMARY KEY (id);
 
 The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for example a count over a `GRAPH_TABLE` that is left-joined to another table; `FULL OUTER` joins are not factorized.
 
+A join with one `<>` condition beside its `=` conditions, such as `WHERE a.id <> c.id` on a two-hop pattern, is factorized for an ungrouped `count(*)`, `count(x)` or `sum(x)` of an integer column. The result is computed as the count without the `<>` minus the count with `=` in its place, so the paths are still not enumerated one by one:
+
+```sql
+CREATE TABLE Person (id BIGINT PRIMARY KEY);
+INSERT INTO Person SELECT range FROM range(100);
+CREATE TABLE Knows AS SELECT range % 100 AS src, (range * 7919) % 100 AS dst FROM range(10000);
+CREATE PROPERTY GRAPH social
+  VERTEX TABLES (Person)
+  EDGE TABLES (Knows SOURCE KEY (src) REFERENCES Person (id)
+                     DESTINATION KEY (dst) REFERENCES Person (id));
+
+FROM GRAPH_TABLE (social
+  MATCH (a:Person)-[k1:Knows]->(b:Person)-[k2:Knows]->(c:Person)
+  WHERE a.id <> c.id
+  COLUMNS (b.id)
+) SELECT count(*);
+```
+
+```
+┌──────────────┐
+│ count_star() │
+│    int64     │
+├──────────────┤
+│       800000 │
+└──────────────┘
+```
+
+`EXPLAIN` then shows two `FACTORIZED_GROUP_JOIN`s under a cross product instead of a hash join. This is done only when the join is estimated to produce more rows than the two counts read, and not for `min`, `max`, a sum of floating-point values, an aggregate with `GROUP BY`, or a join with more than one `<>` condition; those still enumerate the joined rows.
+
 A join is not factorized either when the aggregate above it, or a projection or filter between the two, contains a volatile function such as `nextval` or `random()`. Such a function runs once per joined row, as it does with `duckpgq_factorized_joins = false`. For example, a sequence used over a join of 100,000 rows counts to 100,000:
 
 ```sql
