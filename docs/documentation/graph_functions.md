@@ -8,6 +8,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Weakly Connected Component
 - Strongly Connected Component
 - PageRank
+- Personalized PageRank from one source
 - Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
 - Cheapest path between two nodes, guided by coordinates (A*)
@@ -524,6 +525,56 @@ ORDER BY id;
 │     4 │   0.2138 │
 └───────┴──────────┘
 ```
+
+### Personalized PageRank
+
+The `personalized_pagerank` function ranks the nodes by their importance as seen from one source node. Where `pagerank` measures importance in the whole graph, this answers which nodes matter most to a given node, for example to recommend pages or people close to it.
+
+```sql
+SELECT *
+FROM personalized_pagerank('<property graph>', '<vertex label>', '<edge label>', <source key>);
+```
+
+- `<source key>`: the value of the vertex table's key of the source node (e.g., `2`), not its `rowid`.
+
+The query returns the same two columns as `pagerank`: the **primary key** of the vertex table and **pagerank**. The rank is that of a random walk that follows the edges in their direction and, with probability 0.15 at each step, jumps back to the source instead of following an edge. A node without outgoing edges also sends its rank back to the source. The damping factor (0.85) and the tolerance (1e-6) are those of `pagerank`, the ranks sum to 1, and they agree with `networkx.pagerank` with the source as its `personalization` up to that tolerance. A node that the source cannot reach has rank 0.
+
+With the source page 2 in a graph of five pages, where page 4 has no outgoing links and no page links to page 5:
+
+```sql
+CREATE TABLE Page (id INTEGER PRIMARY KEY);
+INSERT INTO Page VALUES (1), (2), (3), (4), (5);
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 2), (2, 3), (3, 1), (1, 4), (5, 1);
+
+CREATE PROPERTY GRAPH web
+  VERTEX TABLES (Page)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Page (id)
+         DESTINATION KEY (dst) REFERENCES Page (id)
+  );
+
+SELECT id, round(pagerank, 4) AS pagerank
+FROM personalized_pagerank('web', 'Page', 'Link', 2)
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.2509 │
+│     2 │   0.3473 │
+│     3 │   0.2952 │
+│     4 │   0.1066 │
+│     5 │      0.0 │
+└───────┴──────────┘
+```
+
+Page 5 links into the graph, but page 2 cannot reach it, so its rank is 0. From page 4, which has no outgoing links, every walk returns to page 4 at once, so it gets rank 1 and all other pages 0.
+
+A source key that matches no node is an error (`personalized_pagerank: the source vertex does not exist`), as is a `NULL` source (`personalized_pagerank: the source vertex must not be NULL`). The function takes one source node; a restart set of several nodes, edge weights and another damping factor are not supported.
 
 ## Community Detection (Leiden)
 
