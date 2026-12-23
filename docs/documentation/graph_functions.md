@@ -8,6 +8,7 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Weakly Connected Component
 - Strongly Connected Component
 - PageRank
+- Hub and authority scores (HITS)
 - Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
 - Cheapest path between two nodes, guided by coordinates (A*)
@@ -523,6 +524,70 @@ ORDER BY id;
 │     3 │   0.2646 │
 │     4 │   0.2138 │
 └───────┴──────────┘
+```
+
+## Hubs and Authorities (HITS)
+
+The `hits` function gives every node of a directed graph two scores. A node has a high **authority** score when good hubs link to it, and a high **hub** score when it links to good authorities. Where PageRank gives one measure of importance, HITS tells the nodes that are worth reading apart from the nodes that point to them, for example papers and the surveys that cite them.
+
+```sql
+SELECT *
+FROM hits('<property graph>', '<vertex label>', '<edge label>'
+          [, max_iterations := <n>] [, tolerance := <t>]);
+```
+
+- `<property graph>`, `<vertex label>`, `<edge label>`: as for the functions above.
+- `max_iterations`: the largest number of iterations, a positive integer (default `100`).
+- `tolerance`: the iterations stop when the hub scores of all nodes together change by less than this, a finite number of at least 0 (default `1e-8`). With `0`, all `max_iterations` iterations run.
+
+The query returns the **primary key** of the vertex table, **hub** and **authority**, both a `DOUBLE`. In a small web of sites that link to each other:
+
+```sql
+CREATE TABLE Site (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Site VALUES (1, 'Directory'), (2, 'Blog'), (3, 'Forum'), (4, 'DuckDB'), (5, 'Python'), (6, 'Wiki'), (7, 'Archive');
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 4), (1, 5), (1, 6), (2, 4), (2, 5), (3, 4), (6, 4);
+
+CREATE PROPERTY GRAPH sites
+  VERTEX TABLES (Site)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Site (id)
+         DESTINATION KEY (dst) REFERENCES Site (id)
+  );
+
+SELECT s.name, round(h.hub, 4) AS hub, round(h.authority, 4) AS authority
+FROM hits('sites', 'Site', 'Link') h
+JOIN Site s ON s.id = h.id
+ORDER BY s.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬────────┬───────────┐
+│   name    │  hub   │ authority │
+│  varchar  │ double │  double   │
+├───────────┼────────┼───────────┤
+│ Directory │ 0.3542 │       0.0 │
+│ Blog      │ 0.2915 │       0.0 │
+│ Forum     │ 0.1771 │       0.0 │
+│ DuckDB    │    0.0 │       0.5 │
+│ Python    │    0.0 │    0.3229 │
+│ Wiki      │ 0.1771 │    0.1771 │
+│ Archive   │    0.0 │       0.0 │
+└───────────┴────────┴───────────┘
+```
+
+Directory links to all three authorities and is the best hub; DuckDB, which four sites link to, is the best authority. Wiki is a bit of both, and Archive, which has no links, scores 0 twice.
+
+Each column is scaled to sum to 1, as in `networkx.hits`. Other systems, Neo4j Graph Data Science among them, scale the scores so that their squares sum to 1; the ranking is the same, the numbers are not. When the edge table is empty, all scores are 0.
+
+An edge that occurs more than once counts once per row, and an edge from a node to itself counts too. Edge weights are not supported.
+
+In some graphs, for example one of several separate parts that are equally strong, more than one set of scores satisfies the definition. `hits` always starts with equal hub scores for all nodes and returns the scores it reaches from there, so the result is the same on every run and for every number of threads, but another system can give a different answer for such a graph.
+
+Reaching `max_iterations` before the scores settle is not an error: the scores are returned as they are at that point. A value out of range is an error that names the argument:
+
+```text
+Invalid Input Error: The max_iterations of hits must be a positive integer, got 0.
 ```
 
 ## Community Detection (Leiden)
