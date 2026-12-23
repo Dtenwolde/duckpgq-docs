@@ -470,12 +470,15 @@ The query syntax for calculating PageRank is as follows:
 
 ```sql
 SELECT *
-FROM pagerank('<property graph>', '<vertex label>', '<edge label>');
+FROM pagerank('<property graph>', '<vertex label>', '<edge label>'
+              [, damping_factor := <d>] [, convergence_threshold := <t>]);
 ```
 
 - `<property graph>`: The name of the property graph (e.g., `snb`).
 - `<vertex label>`: The vertex label representing the nodes (e.g., `Person`).
 - `<edge label>`: The edge label representing the relationships (e.g., `Knows`).
+- `damping_factor` (optional, default `0.85`): the probability that a random walk over the graph follows an edge instead of restarting at a random node, at least 0 and less than 1. A lower value brings the scores closer together; with `0` all nodes have the same score.
+- `convergence_threshold` (optional, default `1e-6`): a positive number. The ranks are recomputed until no single rank changes by this much or more, so a smaller threshold gives more precise scores and takes longer.
 
 The query returns a result with two columns:
 
@@ -483,8 +486,7 @@ The query returns a result with two columns:
 2. **pagerank** for each node, representing its importance in the graph.
 
 This calculation assumes a directed edge table.
-The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
-The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes. The ranks are computed once per query, so the scores are the same whatever the number of threads (`SET threads = ...`).
+The scores of all nodes sum to 1, and up to the precision set by `convergence_threshold` they agree with `networkx.pagerank`, where the damping factor is called `alpha`. A node without outgoing edges shares its rank evenly among all nodes. The ranks are computed once per query, so the scores are the same whatever the number of threads (`SET threads = ...`).
 
 Example query:
 
@@ -523,6 +525,32 @@ ORDER BY id;
 │     3 │   0.2646 │
 │     4 │   0.2138 │
 └───────┴──────────┘
+```
+
+With a lower damping factor and a stricter threshold on the same graph:
+
+```sql
+SELECT id, round(pagerank, 4) AS pagerank
+FROM pagerank('web', 'Page', 'Link', damping_factor := 0.5, convergence_threshold := 1e-9)
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.2857 │
+│     2 │   0.2245 │
+│     3 │   0.2653 │
+│     4 │   0.2245 │
+└───────┴──────────┘
+```
+
+A value out of range, `NULL` included, is an error that names the parameter. A damping factor of 1 is refused because the ranks need not converge without restarts:
+
+```text
+Invalid Input Error: The damping_factor of pagerank must be at least 0 and less than 1, got 1.0.
 ```
 
 ## Community Detection (Leiden)
