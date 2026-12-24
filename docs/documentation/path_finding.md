@@ -118,6 +118,42 @@ ORDER BY name;
 
 A pattern can have several quantified edges, and a query can contain several `GRAPH_TABLE`s with quantified edges, for example in a `UNION` or a join. A quantified edge can also connect two different vertex tables, such as `StudyAt` from `Student` to `University`. Searched in one direction, such a path cannot be longer than one edge; searched in any direction (`-[s:StudyAt]-{2,2}`), it alternates between the two tables, so it finds, for instance, the students who share a university.
 
+The two vertices of a quantified edge can have the same variable, `(a)-[t]->{1,5}(a)` or `(a)-[t]->+(a)`: such a pattern finds the vertices that reach themselves, that is, that lie on a cycle. It returns the same rows as `(a)-[t]->{1,5}(b) WHERE a.id = b.id`, without the extra variable. In a graph of money transfers where Ana, Ben and Cas pass money around in a circle and Cas also pays Dee:
+
+```sql
+CREATE TABLE Account (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE transfer (src BIGINT, dst BIGINT);
+INSERT INTO Account VALUES (1, 'Ana'), (2, 'Ben'), (3, 'Cas'), (4, 'Dee');
+INSERT INTO transfer VALUES (1, 2), (2, 3), (3, 1), (3, 4);
+
+CREATE PROPERTY GRAPH bank
+VERTEX TABLES (Account)
+EDGE TABLES (
+  transfer SOURCE KEY (src) REFERENCES Account (id)
+           DESTINATION KEY (dst) REFERENCES Account (id)
+           LABEL Transfer
+);
+
+FROM GRAPH_TABLE (bank
+    MATCH p = ANY SHORTEST (a:Account)-[t:Transfer]->+(a)
+    COLUMNS (a.name, path_length(p) AS length, vertices(p))
+  )
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬────────┬──────────────┐
+│  name   │ length │ vertices(p)  │
+│ varchar │ int64  │   int64[]    │
+├─────────┼────────┼──────────────┤
+│ Ana     │      3 │ [0, 1, 2, 0] │
+│ Ben     │      3 │ [1, 2, 0, 1] │
+│ Cas     │      3 │ [2, 0, 1, 2] │
+└─────────┴────────┴──────────────┘
+```
+
+The path starts and ends at the same vertex. Dee is on no cycle and is not returned. With `{1,2}` instead of `+` the query returns no rows, since the cycle is three transfers long.
+
 Over an edge table without rows, in any direction and also between two vertex tables, a quantified edge with a lower bound of 1 or more matches nothing, and one with a lower bound of 0 matches each vertex to itself. With the `roads` graph from [Graph Functions](graph_functions.md#vertex-and-edge-tables), whose `Road` table is empty:
 
 ```sql
