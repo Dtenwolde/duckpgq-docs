@@ -369,7 +369,7 @@ Leveraging the power of DuckDB to bring high-performance, SQL-based graph query 
 
 -   [:material-function-variant: Graph Functions](documentation/graph_functions.md)
 
-    PageRank, connected components, clustering coefficient, community detection, weighted shortest paths, k-hop neighborhoods and graph coloring.
+    PageRank, hubs and authorities (HITS), connected components, clustering coefficient, community detection, weighted shortest paths, k-hop neighborhoods and graph coloring.
 
 -   [:material-console-line: Pragmas](documentation/pragma.md)
 
