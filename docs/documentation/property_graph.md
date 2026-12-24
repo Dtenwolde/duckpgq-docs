@@ -126,7 +126,7 @@ FROM GRAPH_TABLE (metro
 └─────────┴───────┘
 ```
 
-An undirected edge, `(a)-[t]-(b)`, follows each track in both directions. The key columns of `t` hold the edge as it is traversed, so on a track walked backwards the source and destination columns are swapped:
+An undirected edge, `(a)-[t]-(b)`, follows each track in both directions. The key columns of `t` are those of the stored row, also on a track walked backwards (see [Edge directions](pattern_matching.md#edge-directions)):
 
 ```sql
 FROM GRAPH_TABLE (metro
@@ -139,8 +139,8 @@ FROM GRAPH_TABLE (metro
 │  name   │ from_line │ from_stop │ to_line │ to_stop │
 │ varchar │  varchar  │   int32   │ varchar │  int32  │
 ├─────────┼───────────┼───────────┼─────────┼─────────┤
-│ Harbour │ B         │         2 │ A       │       2 │
-│ Museum  │ B         │         2 │ B       │       1 │
+│ Harbour │ A         │         2 │ B       │       2 │
+│ Museum  │ B         │         1 │ B       │       2 │
 └─────────┴───────────┴───────────┴─────────┴─────────┘
 ```
 
