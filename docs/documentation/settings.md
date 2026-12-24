@@ -52,7 +52,7 @@ SELECT max(n) FROM (SELECT nextval('seq') AS n FROM t t1 JOIN t t2 ON t1.k = t2.
 
 ## Memory
 
-The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `weakly_connected_component`, `dijkstra`, `bellman_ford`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation`, `leiden` and `k_core` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory and results of the path-finding functions and of the graph functions (`pagerank`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `dijkstra`, `bellman_ford`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation`, `leiden` and `k_core`) count against DuckDB's `memory_limit` and show up in `duckdb_memory()` under the tag `EXTENSION`. A query that needs more fails with an `Out of Memory Error: failed to reserve memory` instead of exceeding the limit, and the memory is released when the query ends, also when it fails. `strongly_connected_component` needs roughly 24 bytes per vertex for its working arrays, plus up to as much again for its search stacks on a graph with long paths, on top of the graph structure itself.
 
 ## Time limits and cancelling
 
