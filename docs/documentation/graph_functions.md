@@ -8,10 +8,6 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Triangle Count
 - Weakly Connected Component
 - Strongly Connected Component
-- PageRank
-- Personalized PageRank from one source
-- Hub and authority scores (HITS)
-- Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
 - Weighted shortest paths from one source with negative weights (Bellman-Ford)
 - Cheapest path between two nodes, guided by coordinates (A*)
@@ -19,6 +15,10 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 - Graph Coloring
 - Community detection by label propagation
 - K-core decomposition (core number of each node)
+- PageRank
+- Personalized PageRank from one source
+- Hub and authority scores (HITS)
+- Community detection (Leiden)
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -381,6 +381,8 @@ ORDER BY d.distance, c.name;
 
 Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. For graphs with negative weights, use [`bellman_ford`](#weighted-shortest-paths-with-negative-weights-bellman-ford).
 
+Inside a `GRAPH_TABLE`, the same distances are written as `ANY CHEAPEST` with a `COST` on the edge; see [Cheapest paths](path_finding.md#cheapest-paths).
+
 ## Weighted shortest paths with negative weights (Bellman-Ford)
 
 The `bellman_ford` function answers the same question as `dijkstra`, the cheapest distance from one source node to every node, but allows edge weights of any sign. Use it when some edges lower the cost of a path, for example the energy an electric vehicle regains going downhill. On graphs without negative weights, `dijkstra` gives the same distances.
@@ -435,8 +437,6 @@ Invalid Input Error: bellman_ford: the source vertex reaches a cycle whose edge 
 A negative cycle that the source cannot reach does not matter: from the Summit, which has no outgoing trails, the same graph returns its distances.
 
 Edges whose weight is `NULL` are left out. Floating-point weights must be finite: a weight that is `NaN`, `inf` or `-inf` is an error. With integer weights, a distance that does not fit in a `BIGINT` is an out-of-range error. A source key that matches no node is an error too (`bellman_ford: the source vertex does not exist`).
-
-Inside a `GRAPH_TABLE`, the same distances are written as `ANY CHEAPEST` with a `COST` on the edge; see [Cheapest paths](path_finding.md#cheapest-paths).
 
 ## Cheapest path between two nodes (A*)
 
@@ -772,7 +772,7 @@ FROM personalized_pagerank('<property graph>', '<vertex label>', '<edge label>',
 
 - `<source key>`: the value of the vertex table's key of the source node (e.g., `2`), not its `rowid`.
 
-The query returns the same two columns as `pagerank`: the **primary key** of the vertex table and **pagerank**. The rank is that of a random walk that follows the edges in their direction and, with probability 0.15 at each step, jumps back to the source instead of following an edge. A node without outgoing edges also sends its rank back to the source. The damping factor (0.85) and the tolerance (1e-6) are those of `pagerank`, the ranks sum to 1, and they agree with `networkx.pagerank` with the source as its `personalization` up to that tolerance. A node that the source cannot reach has rank 0.
+The query returns the same two columns as `pagerank`: the **primary key** of the vertex table and **pagerank**. The rank is that of a random walk that follows the edges in their direction and, with probability 0.15 at each step, jumps back to the source instead of following an edge. A node without outgoing edges also sends its rank back to the source. The damping factor and the convergence threshold are fixed at the defaults of `pagerank` (0.85 and 1e-6), the ranks sum to 1, and up to the precision set by that threshold they agree with `networkx.pagerank` with the source as its `personalization`. A node that the source cannot reach has rank 0.
 
 With the source page 2 in a graph of five pages, where page 4 has no outgoing links and no page links to page 5:
 
@@ -809,7 +809,7 @@ ORDER BY id;
 
 Page 5 links into the graph, but page 2 cannot reach it, so its rank is 0. From page 4, which has no outgoing links, every walk returns to page 4 at once, so it gets rank 1 and all other pages 0.
 
-A source key that matches no node is an error (`personalized_pagerank: the source vertex does not exist`), as is a `NULL` source (`personalized_pagerank: the source vertex must not be NULL`). The function takes one source node; a restart set of several nodes, edge weights and another damping factor are not supported.
+A source key that matches no node is an error (`personalized_pagerank: the source vertex does not exist`), as is a `NULL` source (`personalized_pagerank: the source vertex must not be NULL`). The function takes one source node; a restart set of several nodes, edge weights and the named parameters of `pagerank` are not supported.
 
 ## Hubs and Authorities (HITS)
 

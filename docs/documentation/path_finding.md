@@ -76,7 +76,7 @@ ORDER BY name;
 
 The zero-length row needs the vertices on both sides of the edge to be in the same table. `(a:Student)-[s:StudyAt]->{0,1}(x:Student|University)` returns each student's university and the student itself. A vertex without a label next to a `{0,1}` edge gets its table from the edge alone, so `(a:Student)-[s:StudyAt]->{0,1}(x)` binds `x` to `University` and has no zero-length rows. With `ANY SHORTEST`, the zero-length row has `path_length(p)` 0, also for a vertex with an edge to itself. A pattern can have at most ten `{0,1}` edges; with label disjunctions, fewer.
 
-DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
+With an upper bound above 1, DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
 
 ```sql
 FROM GRAPH_TABLE (school
@@ -182,7 +182,7 @@ The limits of quantified edges:
 - A label disjunction (`-[e:A|B]->*`) and the both-directions edge `<-[]->` cannot be quantified.
 - With `ANY SHORTEST`, a pattern with two quantified edges returns one row per intermediate vertex rather than one per pair of endpoints.
 
-A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, since otherwise the number of results could be infinite.
+A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, or `ANY CHEAPEST` for `*` (see [Cheapest paths](#cheapest-paths)), since otherwise the number of results could be infinite.
 
 ## Cheapest paths
 
@@ -234,7 +234,7 @@ ORDER BY hours, name;
 └───────────┴────────┘
 ```
 
-An edge whose cost is `NULL` is not used. A negative cost is an error, `Invalid Input Error: ANY CHEAPEST requires non-negative edge costs, found the cost -5`, and so is a total cost that does not fit in a `BIGINT`. Without a path variable, the pattern returns the pairs that some walk connects.
+An edge whose cost is `NULL` is not used. A negative cost is an error, `Invalid Input Error: ANY CHEAPEST requires non-negative edge costs, found the cost -5`, and so is a total cost that does not fit in a `BIGINT`. For weights of any sign, use the [`bellman_ford`](graph_functions.md#weighted-shortest-paths-with-negative-weights-bellman-ford) function. Without a path variable, the pattern returns the pairs that some walk connects.
 
 The limits of `ANY CHEAPEST`:
 
