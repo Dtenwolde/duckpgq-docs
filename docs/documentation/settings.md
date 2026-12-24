@@ -33,6 +33,35 @@ ALTER TABLE Person ADD PRIMARY KEY (id);
 
 The factorized joins apply to inner joins and to `LEFT` and `RIGHT` joins, for example a count over a `GRAPH_TABLE` that is left-joined to another table; `FULL OUTER` joins are not factorized.
 
+A join with one `<>` condition beside its `=` conditions, such as `WHERE a.id <> c.id` on a two-hop pattern, is factorized for an ungrouped `count(*)`, `count(x)` or `sum(x)` of an integer column. The result is computed as the count without the `<>` minus the count with `=` in its place, so the paths are still not enumerated one by one:
+
+```sql
+CREATE TABLE Person (id BIGINT PRIMARY KEY);
+INSERT INTO Person SELECT range FROM range(100);
+CREATE TABLE Knows AS SELECT range % 100 AS src, (range * 7919) % 100 AS dst FROM range(10000);
+CREATE PROPERTY GRAPH social
+  VERTEX TABLES (Person)
+  EDGE TABLES (Knows SOURCE KEY (src) REFERENCES Person (id)
+                     DESTINATION KEY (dst) REFERENCES Person (id));
+
+FROM GRAPH_TABLE (social
+  MATCH (a:Person)-[k1:Knows]->(b:Person)-[k2:Knows]->(c:Person)
+  WHERE a.id <> c.id
+  COLUMNS (b.id)
+) SELECT count(*);
+```
+
+```
+┌──────────────┐
+│ count_star() │
+│    int64     │
+├──────────────┤
+│       800000 │
+└──────────────┘
+```
+
+`EXPLAIN` then shows two `FACTORIZED_GROUP_JOIN`s under a cross product instead of a hash join. This is done only when the join is estimated to produce more rows than the two counts read, and not for `min`, `max`, a sum of floating-point values, an aggregate with `GROUP BY`, or a join with more than one `<>` condition; those still enumerate the joined rows.
+
 A join is not factorized either when the aggregate above it, or a projection or filter between the two, contains a volatile function such as `nextval` or `random()`. Such a function runs once per joined row, as it does with `duckpgq_factorized_joins = false`. For example, a sequence used over a join of 100,000 rows counts to 100,000:
 
 ```sql
@@ -52,11 +81,11 @@ SELECT max(n) FROM (SELECT nextval('seq') AS n FROM t t1 JOIN t t2 ON t1.k = t2.
 
 ## Memory
 
-The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory of the path-finding functions, of `pagerank`, `dijkstra`, `astar`, `k_hop_neighborhood`, `graph_coloring`, `label_propagation` and `leiden` count against DuckDB's `memory_limit` and show up in `duckdb_memory()`. A query that needs more fails with an `Out of Memory Error` instead of exceeding the limit. The memory of `weakly_connected_component`, `strongly_connected_component` and `local_clustering_coefficient` is not counted yet.
+The graph structure that DuckPGQ builds for path-finding (for quantified edges and `ANY SHORTEST`) and the working memory and results of the path-finding functions and of all [graph functions](graph_functions.md) count against DuckDB's `memory_limit` and show up in `duckdb_memory()` under the tag `EXTENSION`. A query that needs more fails with an `Out of Memory Error: failed to reserve memory` instead of exceeding the limit, and the memory is released when the query ends, also when it fails. `strongly_connected_component` needs roughly 24 bytes per vertex for its working arrays, plus up to as much again for its search stacks on a graph with long paths, on top of the graph structure itself.
 
 ## Time limits and cancelling
 
-Path-finding (quantified edges, `ANY SHORTEST` and the path-finding functions) and the graph functions `pagerank`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `dijkstra`, `astar`, `k_hop_neighborhood` and `leiden` can be cancelled while they run, for example with Ctrl+C in the DuckDB CLI or with `interrupt()` in a client API. They also stop at DuckDB's `max_execution_time` (in milliseconds). Each search notices the cancel or the deadline within a short amount of work, not instantly.
+Path-finding (quantified edges, `ANY SHORTEST` and the path-finding functions) and the graph functions `pagerank`, `personalized_pagerank`, `hits`, `weakly_connected_component`, `strongly_connected_component`, `local_clustering_coefficient`, `triangle_count`, `dijkstra`, `bellman_ford`, `astar`, `k_hop_neighborhood`, `leiden` and `k_core` can be cancelled while they run, for example with Ctrl+C in the DuckDB CLI or with `interrupt()` in a client API. They also stop at DuckDB's `max_execution_time` (in milliseconds). Each search notices the cancel or the deadline within a short amount of work, not instantly.
 
 For example, a shortest path along a line of 100,000 stops takes 99,999 steps, which does not fit in one second:
 

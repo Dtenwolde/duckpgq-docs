@@ -5,15 +5,20 @@ DuckPGQ provides a range of graph algorithms that allow you to conveniently anal
 **Supported algorithms:**
 
 - Local Clustering Coefficient
+- Triangle Count
 - Weakly Connected Component
 - Strongly Connected Component
-- PageRank
-- Community detection (Leiden)
 - Weighted shortest paths from one source (Dijkstra)
+- Weighted shortest paths from one source with negative weights (Bellman-Ford)
 - Cheapest path between two nodes, guided by coordinates (A*)
 - K-hop neighborhood (ego network) of one source
 - Graph Coloring
 - Community detection by label propagation
+- K-core decomposition (core number of each node)
+- PageRank
+- Personalized PageRank from one source
+- Hub and authority scores (HITS)
+- Community detection (Leiden)
 
 On this page, we will use the `Person` and `Person_knows_Person` tables from the **LDBC Social Network Benchmark (SNB)** dataset. These tables represent individuals and their relationships within the network.
 
@@ -73,7 +78,7 @@ Binder Error: Edge table StudyAt has destination table University, expected Stud
 
 With the vertex label `University` the source is the end that does not fit: `weakly_connected_component('campus', 'University', 'StudyAt')` fails with `Edge table StudyAt has source table Student, expected University`. This holds for all functions on this page.
 
-An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0, and gets colour 0 from `graph_coloring`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
+An edge table may be empty. The functions then answer as for a graph of vertices that are not connected: each vertex has the same PageRank, is a weakly and a strongly connected component of its own, has a local clustering coefficient of 0 and a triangle count of 0, gets colour 0 from `graph_coloring`, and has core number 0 from `k_core`. The same holds when every row of the edge table references a vertex that does not exist, since no edge is left to build the graph from:
 
 ```sql
 CREATE TABLE City (id INTEGER PRIMARY KEY, name VARCHAR);
@@ -166,6 +171,68 @@ ORDER BY id;
 
 Person 3 has the neighbours 1, 2 and 4, of which only 1 and 2 are linked: one link out of three possible ones. Its self-loop is not counted.
 
+## Triangle Count
+
+The `triangle_count` function counts, for each node, the **triangles** it belongs to: the pairs of its neighbours that are also neighbours of each other.
+
+```sql
+SELECT *
+FROM triangle_count('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and **triangles**, a `BIGINT`. The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. A node without edges gets 0.
+
+The following example has the triangles Ann–Bob–Cy and Ann–Cy–Di, and Ed, who knows Di and himself:
+
+```sql
+CREATE TABLE Person (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo');
+CREATE TABLE Knows (src INTEGER, dst INTEGER);
+INSERT INTO Knows VALUES (1, 2), (2, 3), (3, 1), (1, 4), (4, 3), (4, 5), (5, 5), (2, 1);
+
+CREATE PROPERTY GRAPH g
+  VERTEX TABLES (Person)
+  EDGE TABLES (
+    Knows SOURCE KEY (src) REFERENCES Person (id)
+          DESTINATION KEY (dst) REFERENCES Person (id)
+  );
+
+SELECT p.name, t.triangles
+FROM triangle_count('g', 'Person', 'Knows') t
+JOIN Person p ON p.id = t.id
+ORDER BY p.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────┐
+│  name   │ triangles │
+│ varchar │   int64   │
+├─────────┼───────────┤
+│ Ann     │         2 │
+│ Bob     │         1 │
+│ Cy      │         2 │
+│ Di      │         1 │
+│ Ed      │         0 │
+│ Flo     │         0 │
+└─────────┴───────────┘
+```
+
+The edge from Bob back to Ann does not add a triangle, nor does Ed's self-loop. Each triangle is counted at its three nodes, so the number of triangles in the whole graph is the sum divided by three:
+
+```sql
+SELECT sum(triangles) // 3 AS triangles
+FROM triangle_count('g', 'Person', 'Knows');
+```
+
+```sql { .yaml .no-copy }
+┌───────────┐
+│ triangles │
+│  int128   │
+├───────────┤
+│         2 │
+└───────────┘
+```
+
 ## Weakly Connected Component
 
 The **Weakly Connected Component (WCC)** identifies groups of nodes where any two nodes are connected by a path, regardless of edge direction. In this example, we calculate the WCC for each person in the graph.
@@ -194,6 +261,41 @@ Example query:
 SELECT *
 FROM weakly_connected_component('snb', 'Person', 'Knows');
 ```
+
+Which node of a component gives its `rowid` to `componentId` is not specified, and it can differ between versions of DuckPGQ. Use `componentId` to group or compare nodes within one query, and do not store it as a lasting name for a component. For a name that depends only on the data, take the smallest key in each component:
+
+```sql
+CREATE TABLE Station (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Station VALUES (1, 'Harbour'), (2, 'Market'), (3, 'Museum'), (4, 'Airport'), (5, 'Hotel'), (6, 'Depot');
+CREATE TABLE Line (src INTEGER, dst INTEGER);
+INSERT INTO Line VALUES (1, 2), (3, 2), (4, 5), (5, 4);
+
+CREATE PROPERTY GRAPH transit
+  VERTEX TABLES (Station)
+  EDGE TABLES (
+    Line SOURCE KEY (src) REFERENCES Station (id)
+         DESTINATION KEY (dst) REFERENCES Station (id)
+  );
+
+SELECT min(s.id) AS component, list(s.name ORDER BY s.id) AS stations
+FROM weakly_connected_component('transit', 'Station', 'Line') w
+JOIN Station s ON s.id = w.id
+GROUP BY w.componentId
+ORDER BY component;
+```
+
+```text
+┌───────────┬───────────────────────────┐
+│ component │         stations          │
+│   int32   │         varchar[]         │
+├───────────┼───────────────────────────┤
+│         1 │ [Harbour, Market, Museum] │
+│         4 │ [Airport, Hotel]          │
+│         6 │ [Depot]                   │
+└───────────┴───────────────────────────┘
+```
+
+Harbour and Museum are in one component although neither can reach the other: both have a line to Market, and the direction of a line does not matter. Depot has no lines and is a component of its own.
 
 ## Strongly Connected Component
 
@@ -277,7 +379,64 @@ ORDER BY d.distance, c.name;
 └───────────┴──────────┘
 ```
 
-Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node.
+Edges whose weight is `NULL` are left out. A negative weight is an error (`dijkstra requires non-negative edge weights, ...`), as is a source key that matches no node. For graphs with negative weights, use [`bellman_ford`](#weighted-shortest-paths-with-negative-weights-bellman-ford).
+
+Inside a `GRAPH_TABLE`, the same distances are written as `ANY CHEAPEST` with a `COST` on the edge; see [Cheapest paths](path_finding.md#cheapest-paths).
+
+## Weighted shortest paths with negative weights (Bellman-Ford)
+
+The `bellman_ford` function answers the same question as `dijkstra`, the cheapest distance from one source node to every node, but allows edge weights of any sign. Use it when some edges lower the cost of a path, for example the energy an electric vehicle regains going downhill. On graphs without negative weights, `dijkstra` gives the same distances.
+
+```sql
+SELECT *
+FROM bellman_ford('<property graph>', '<vertex label>', '<edge label>', '<weight property>', <source key>);
+```
+
+The arguments and the result are those of `dijkstra`: the **primary key** of the vertex table and the **distance** from the source, a `BIGINT` for integer weights and a `DOUBLE` for floating-point and decimal weights, `NULL` for nodes the source cannot reach. In a network of trails where `kwh` is the energy a trail costs, and going down from the pass to the lake gives back 4 kWh:
+
+```sql
+CREATE TABLE Place (id BIGINT PRIMARY KEY, name VARCHAR);
+CREATE TABLE Trail (src BIGINT, dst BIGINT, kwh INTEGER);
+INSERT INTO Place VALUES (1, 'Valley'), (2, 'Pass'), (3, 'Lake'), (4, 'Village'), (5, 'Summit');
+INSERT INTO Trail VALUES (1, 2, 9), (2, 3, -4), (1, 3, 6), (3, 4, 2), (2, 4, -1), (4, 1, 1);
+
+CREATE PROPERTY GRAPH trails
+VERTEX TABLES (Place)
+EDGE TABLES (
+  Trail SOURCE KEY (src) REFERENCES Place (id)
+        DESTINATION KEY (dst) REFERENCES Place (id)
+);
+
+SELECT p.name, b.distance
+FROM bellman_ford('trails', 'Place', 'Trail', 'kwh', 1) b
+JOIN Place p ON p.id = b.id
+ORDER BY b.distance NULLS LAST, p.name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬──────────┐
+│  name   │ distance │
+│ varchar │  int64   │
+├─────────┼──────────┤
+│ Valley  │        0 │
+│ Lake    │        5 │
+│ Village │        7 │
+│ Pass    │        9 │
+│ Summit  │     NULL │
+└─────────┴──────────┘
+```
+
+The Lake is cheaper over the Pass (9 - 4 = 5) than over the direct trail (6). `dijkstra` refuses this graph because of its negative weights.
+
+When the source can reach a cycle whose weights add up to less than zero, no path is the cheapest, since going round the cycle once more always lowers the cost. `bellman_ford` then raises an error instead of returning distances. With a trail back from the Lake to the Pass of 3 kWh, the cycle Pass → Lake → Pass costs -1:
+
+```text
+Invalid Input Error: bellman_ford: the source vertex reaches a cycle whose edge weights add up to less than zero
+```
+
+A negative cycle that the source cannot reach does not matter: from the Summit, which has no outgoing trails, the same graph returns its distances.
+
+Edges whose weight is `NULL` are left out. Floating-point weights must be finite: a weight that is `NaN`, `inf` or `-inf` is an error. With integer weights, a distance that does not fit in a `BIGINT` is an out-of-range error. A source key that matches no node is an error too (`bellman_ford: the source vertex does not exist`).
 
 ## Cheapest path between two nodes (A*)
 
@@ -462,6 +621,55 @@ Invalid Input Error: The seed of label_propagation must be a non-negative intege
 
 The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once counts once, and an edge from a node to itself is ignored. A node without edges forms a community of its own. Edges have no weights.
 
+## K-core
+
+The `k_core` function computes the core number of every node. The k-core of a graph is the largest group of nodes in which every node has at least `k` neighbors inside the group; the core number of a node is the largest `k` for which it belongs to the k-core. A high core number marks a node in a densely connected part of the graph, while nodes on the fringe, such as the end of a chain, get a low one.
+
+```sql
+SELECT *
+FROM k_core('<property graph>', '<vertex label>', '<edge label>');
+```
+
+The query returns the **primary key** of the vertex table and **core_number**, a `BIGINT`. In a club where Ann, Bob, Cy and Di are all friends with each other, Di is also in a triangle with Ed and Flo, and Gus has no friends:
+
+```sql
+CREATE TABLE Member (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Member VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cy'), (4, 'Di'), (5, 'Ed'), (6, 'Flo'), (7, 'Gus');
+CREATE TABLE Friend (src INTEGER, dst INTEGER);
+INSERT INTO Friend VALUES (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4), (4, 5), (5, 6), (6, 4);
+
+CREATE PROPERTY GRAPH club
+  VERTEX TABLES (Member)
+  EDGE TABLES (
+    Friend SOURCE KEY (src) REFERENCES Member (id)
+           DESTINATION KEY (dst) REFERENCES Member (id)
+  );
+
+SELECT m.name, k.core_number
+FROM k_core('club', 'Member', 'Friend') k
+JOIN Member m ON m.id = k.id
+ORDER BY m.id;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────────┐
+│  name   │ core_number │
+│ varchar │    int64    │
+├─────────┼─────────────┤
+│ Ann     │           3 │
+│ Bob     │           3 │
+│ Cy      │           3 │
+│ Di      │           3 │
+│ Ed      │           2 │
+│ Flo     │           2 │
+│ Gus     │           0 │
+└─────────┴─────────────┘
+```
+
+The four friends form a 3-core: each has three friends among them. Ed and Flo each have two friends, so they are in the 2-core but not in the 3-core, and Gus, without edges, gets 0. To keep only the k-core itself, filter on the core number, for example `WHERE k.core_number >= 3`, which here returns Ann, Bob, Cy and Di.
+
+The graph is treated as undirected: the direction of an edge is ignored, an edge that occurs more than once (also in the opposite direction) counts once, and an edge from a node to itself is ignored. The result is the same on every run and for every thread count.
+
 ## PageRank
 
 The **PageRank** algorithm ranks nodes based on their importance in a directed graph, where a node's rank is determined by the ranks of the nodes linking to it. In this example, we calculate the PageRank for each person in the graph.
@@ -470,12 +678,15 @@ The query syntax for calculating PageRank is as follows:
 
 ```sql
 SELECT *
-FROM pagerank('<property graph>', '<vertex label>', '<edge label>');
+FROM pagerank('<property graph>', '<vertex label>', '<edge label>'
+              [, damping_factor := <d>] [, convergence_threshold := <t>]);
 ```
 
 - `<property graph>`: The name of the property graph (e.g., `snb`).
 - `<vertex label>`: The vertex label representing the nodes (e.g., `Person`).
 - `<edge label>`: The edge label representing the relationships (e.g., `Knows`).
+- `damping_factor` (optional, default `0.85`): the probability that a random walk over the graph follows an edge instead of restarting at a random node, at least 0 and less than 1. A lower value brings the scores closer together; with `0` all nodes have the same score.
+- `convergence_threshold` (optional, default `1e-6`): a positive number. The ranks are recomputed until no single rank changes by this much or more, so a smaller threshold gives more precise scores and takes longer.
 
 The query returns a result with two columns:
 
@@ -483,8 +694,7 @@ The query returns a result with two columns:
 2. **pagerank** for each node, representing its importance in the graph.
 
 This calculation assumes a directed edge table.
-The algorithm uses a damping factor of 0.85 and a tolerance of 1e-6.
-The scores of all nodes sum to 1, and they agree with `networkx.pagerank` up to that tolerance. A node without outgoing edges shares its rank evenly among all nodes. The ranks are computed once per query, so the scores are the same whatever the number of threads (`SET threads = ...`).
+The scores of all nodes sum to 1, and up to the precision set by `convergence_threshold` they agree with `networkx.pagerank`, where the damping factor is called `alpha`. A node without outgoing edges shares its rank evenly among all nodes. The ranks are computed once per query, so the scores are the same whatever the number of threads (`SET threads = ...`).
 
 Example query:
 
@@ -523,6 +733,146 @@ ORDER BY id;
 │     3 │   0.2646 │
 │     4 │   0.2138 │
 └───────┴──────────┘
+```
+
+With a lower damping factor and a stricter threshold on the same graph:
+
+```sql
+SELECT id, round(pagerank, 4) AS pagerank
+FROM pagerank('web', 'Page', 'Link', damping_factor := 0.5, convergence_threshold := 1e-9)
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.2857 │
+│     2 │   0.2245 │
+│     3 │   0.2653 │
+│     4 │   0.2245 │
+└───────┴──────────┘
+```
+
+A value out of range, `NULL` included, is an error that names the parameter. A damping factor of 1 is refused because the ranks need not converge without restarts:
+
+```text
+Invalid Input Error: The damping_factor of pagerank must be at least 0 and less than 1, got 1.0.
+```
+
+### Personalized PageRank
+
+The `personalized_pagerank` function ranks the nodes by their importance as seen from one source node. Where `pagerank` measures importance in the whole graph, this answers which nodes matter most to a given node, for example to recommend pages or people close to it.
+
+```sql
+SELECT *
+FROM personalized_pagerank('<property graph>', '<vertex label>', '<edge label>', <source key>);
+```
+
+- `<source key>`: the value of the vertex table's key of the source node (e.g., `2`), not its `rowid`.
+
+The query returns the same two columns as `pagerank`: the **primary key** of the vertex table and **pagerank**. The rank is that of a random walk that follows the edges in their direction and, with probability 0.15 at each step, jumps back to the source instead of following an edge. A node without outgoing edges also sends its rank back to the source. The damping factor and the convergence threshold are fixed at the defaults of `pagerank` (0.85 and 1e-6), the ranks sum to 1, and up to the precision set by that threshold they agree with `networkx.pagerank` with the source as its `personalization`. A node that the source cannot reach has rank 0.
+
+With the source page 2 in a graph of five pages, where page 4 has no outgoing links and no page links to page 5:
+
+```sql
+CREATE TABLE Page (id INTEGER PRIMARY KEY);
+INSERT INTO Page VALUES (1), (2), (3), (4), (5);
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 2), (2, 3), (3, 1), (1, 4), (5, 1);
+
+CREATE PROPERTY GRAPH web
+  VERTEX TABLES (Page)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Page (id)
+         DESTINATION KEY (dst) REFERENCES Page (id)
+  );
+
+SELECT id, round(pagerank, 4) AS pagerank
+FROM personalized_pagerank('web', 'Page', 'Link', 2)
+ORDER BY id;
+```
+
+```text
+┌───────┬──────────┐
+│  id   │ pagerank │
+│ int32 │  double  │
+├───────┼──────────┤
+│     1 │   0.2509 │
+│     2 │   0.3473 │
+│     3 │   0.2952 │
+│     4 │   0.1066 │
+│     5 │      0.0 │
+└───────┴──────────┘
+```
+
+Page 5 links into the graph, but page 2 cannot reach it, so its rank is 0. From page 4, which has no outgoing links, every walk returns to page 4 at once, so it gets rank 1 and all other pages 0.
+
+A source key that matches no node is an error (`personalized_pagerank: the source vertex does not exist`), as is a `NULL` source (`personalized_pagerank: the source vertex must not be NULL`). The function takes one source node; a restart set of several nodes, edge weights and the named parameters of `pagerank` are not supported.
+
+## Hubs and Authorities (HITS)
+
+The `hits` function gives every node of a directed graph two scores. A node has a high **authority** score when good hubs link to it, and a high **hub** score when it links to good authorities. Where PageRank gives one measure of importance, HITS tells the nodes that are worth reading apart from the nodes that point to them, for example papers and the surveys that cite them.
+
+```sql
+SELECT *
+FROM hits('<property graph>', '<vertex label>', '<edge label>'
+          [, max_iterations := <n>] [, tolerance := <t>]);
+```
+
+- `<property graph>`, `<vertex label>`, `<edge label>`: as for the functions above.
+- `max_iterations`: the largest number of iterations, a positive integer (default `100`).
+- `tolerance`: the iterations stop when the hub scores of all nodes together change by less than this, a finite number of at least 0 (default `1e-8`). With `0`, all `max_iterations` iterations run.
+
+The query returns the **primary key** of the vertex table, **hub** and **authority**, both a `DOUBLE`. In a small web of sites that link to each other:
+
+```sql
+CREATE TABLE Site (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Site VALUES (1, 'Directory'), (2, 'Blog'), (3, 'Forum'), (4, 'DuckDB'), (5, 'Python'), (6, 'Wiki'), (7, 'Archive');
+CREATE TABLE Link (src INTEGER, dst INTEGER);
+INSERT INTO Link VALUES (1, 4), (1, 5), (1, 6), (2, 4), (2, 5), (3, 4), (6, 4);
+
+CREATE PROPERTY GRAPH sites
+  VERTEX TABLES (Site)
+  EDGE TABLES (
+    Link SOURCE KEY (src) REFERENCES Site (id)
+         DESTINATION KEY (dst) REFERENCES Site (id)
+  );
+
+SELECT s.name, round(h.hub, 4) AS hub, round(h.authority, 4) AS authority
+FROM hits('sites', 'Site', 'Link') h
+JOIN Site s ON s.id = h.id
+ORDER BY s.id;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬────────┬───────────┐
+│   name    │  hub   │ authority │
+│  varchar  │ double │  double   │
+├───────────┼────────┼───────────┤
+│ Directory │ 0.3542 │       0.0 │
+│ Blog      │ 0.2915 │       0.0 │
+│ Forum     │ 0.1771 │       0.0 │
+│ DuckDB    │    0.0 │       0.5 │
+│ Python    │    0.0 │    0.3229 │
+│ Wiki      │ 0.1771 │    0.1771 │
+│ Archive   │    0.0 │       0.0 │
+└───────────┴────────┴───────────┘
+```
+
+Directory links to all three authorities and is the best hub; DuckDB, which four sites link to, is the best authority. Wiki is a bit of both, and Archive, which has no links, scores 0 twice.
+
+Each column is scaled to sum to 1, as in `networkx.hits`. Other systems, Neo4j Graph Data Science among them, scale the scores so that their squares sum to 1; the ranking is the same, the numbers are not. When the edge table is empty, all scores are 0.
+
+An edge that occurs more than once counts once per row, and an edge from a node to itself counts too. Edge weights are not supported.
+
+In some graphs, for example one of several separate parts that are equally strong, more than one set of scores satisfies the definition. `hits` always starts with equal hub scores for all nodes and returns the scores it reaches from there, so the result is the same on every run and for every number of threads, but another system can give a different answer for such a graph.
+
+Reaching `max_iterations` before the scores settle is not an error: the scores are returned as they are at that point. A value out of range is an error that names the argument:
+
+```text
+Invalid Input Error: The max_iterations of hits must be a positive integer, got 0.
 ```
 
 ## Community Detection (Leiden)
@@ -659,7 +1009,7 @@ Binder Error: Property graph social_graph does not exist
 
 The vertex and edge labels are matched in any case. An unknown label, a vertex label where an edge label is expected (or the other way round), and an edge table whose source is not the given vertex table are binder errors too, for example `Binder Error: Label 'nope' not found. Did you mean the edge label 'knows'?`.
 
-The graph name and the labels, and the weight property of `dijkstra`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
+The graph name and the labels, and the weight property of `dijkstra` and `bellman_ford`, must not be `NULL`. A `NULL` in any of them is an invalid-input error that names the function and the argument; a `NULL` graph name or label is reported before the graph is looked up, so also when the graph does not exist:
 
 ```text
 Invalid Input Error: pagerank: the property graph name must not be NULL

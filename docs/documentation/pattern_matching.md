@@ -88,7 +88,7 @@ A label disjunction cannot be used on a quantified edge, nor on an optional edge
 
 ## Element identifiers and match numbers
 
-`element_id(x)` of a vertex or edge variable returns a `STRUCT(label VARCHAR, rowid BIGINT)`: the label of the element's table and the `rowid` of its row. It identifies the element in the graph, so two variables denote the same element exactly when their `element_id`s are equal, also across tables. It can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`.
+`element_id(x)` of a vertex or edge variable returns a `STRUCT(label VARCHAR, rowid BIGINT)`: the label of the element's table and the `rowid` of its row. It identifies the element in the graph, so two variables denote the same element exactly when their `element_id`s are equal, also across tables; [`SAME`](#same-and-different-elements) tests that directly. It can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`.
 
 `matchnum()` in `COLUMNS` numbers the matches of the pattern, as a `BIGINT`. The numbers are unique but not consecutive when the pattern uses a label disjunction over several tables.
 
@@ -114,7 +114,7 @@ ORDER BY name;
 └─────────┴───────────────────────────────────────┴───────┘
 ```
 
-`element_id` is not available for the variable of a quantified edge, nor for an undirected edge `-[e]-`. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](path_finding.md#retrieving-the-path)).
+`element_id` is not available for the variable of a quantified edge. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](path_finding.md#retrieving-the-path)).
 
 ## Vertices without a label
 
@@ -226,6 +226,29 @@ DuckPGQ also supports the following edge types:
 - Left-right-directed edge: `()<-[]->()`
     - The relationship must exist in both directions.
 
+An any-directed edge matches each stored edge once in each direction, but its variable always stands for the row as it is stored: `k.src` and `k.dst` are the stored keys, also when the edge is traversed from its destination to its source, and `element_id(k)` is the edge's own `rowid`. With the `school` graph from [Element syntax](#element-syntax), the students Cas knows, in either direction:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  COLUMNS (b.name, k.src, k.dst, element_id(k) AS edge)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────┬───────┬───────────────────────────────────────┐
+│  name   │  src  │  dst  │                 edge                  │
+│ varchar │ int64 │ int64 │ struct("label" varchar, rowid bigint) │
+├─────────┼───────┼───────┼───────────────────────────────────────┤
+│ Ana     │     1 │     3 │ {'label': Knows, 'rowid': 3}          │
+│ Ben     │     2 │     3 │ {'label': Knows, 'rowid': 1}          │
+│ Dee     │     3 │     4 │ {'label': Knows, 'rowid': 2}          │
+└─────────┴───────┴───────┴───────────────────────────────────────┘
+```
+
+Ana and Ben are reached against the direction of their edge, so `src` and `dst` are not `a` and `b` there. A filter such as `WHERE k.src = 1` tests the stored value and keeps the matches in both directions. To know which way an edge was traversed, test `a IS SOURCE OF k` (see [Element predicates](#element-predicates)).
+
 ## Filtering on the whole pattern
 
 Besides the element-local `WHERE`, a `WHERE` clause after the pattern can refer to all variables in the pattern, including edges:
@@ -249,6 +272,147 @@ FROM GRAPH_TABLE (snb
 └───────────┴────────────────────────────┘
 ```
 
+In a path search, such a `WHERE` can also limit where the search starts, see [Filtering the endpoints of a path](path_finding.md#filtering-the-endpoints-of-a-path).
+
+## Element predicates
+
+Five predicates test a vertex or edge variable of the `MATCH`. They return a `BOOLEAN` and can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`, and each can be negated with `NOT`:
+
+| Predicate | True when |
+|-----------|-----------|
+| `v IS [NOT] SOURCE OF e` | the vertex `v` is the source of the edge `e` |
+| `v IS [NOT] DESTINATION OF e` | the vertex `v` is the destination of the edge `e` |
+| `x IS [NOT] LABELED A` | the element `x` has label `A`, or one of several labels (see below) |
+| `e IS [NOT] DIRECTED` | the edge `e` is directed, which in DuckPGQ every edge is |
+| `PROPERTY_EXISTS(x, name)` | the table of the element `x` has a property called `name` |
+
+`IS SOURCE OF` and `IS DESTINATION OF` tell in which direction an any-directed edge `-[k]-` was matched. With the `school` graph from [Element syntax](#element-syntax), the students Cas knows or is known by:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  COLUMNS (b.name, a IS SOURCE OF k AS outgoing, a IS DESTINATION OF k AS incoming)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬──────────┬──────────┐
+│  name   │ outgoing │ incoming │
+│ varchar │ boolean  │ boolean  │
+├─────────┼──────────┼──────────┤
+│ Ana     │ false    │ true     │
+│ Ben     │ false    │ true     │
+│ Dee     │ true     │ false    │
+└─────────┴──────────┴──────────┘
+```
+
+In `WHERE`, the predicate keeps only the matches in one direction, here the students who know Cas:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  WHERE b IS SOURCE OF k
+  COLUMNS (b.name)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┐
+│  name   │
+│ varchar │
+├─────────┤
+│ Ana     │
+│ Ben     │
+└─────────┘
+```
+
+`IS LABELED` and `PROPERTY_EXISTS` are most useful with a label disjunction, where an element can come from several tables. A `COLUMNS` entry without `AS` is named the way the predicate is written:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[e:Knows|StudyAt]->(x:Student|University)
+  COLUMNS (x.name, x IS LABELED University, e IS DIRECTED, property_exists(e, since))
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────────────────────┬───────────────┬───────────────────────────┐
+│  name   │ x IS LABELED University │ e IS DIRECTED │ property_exists(e, since) │
+│ varchar │         boolean         │    boolean    │          boolean          │
+├─────────┼─────────────────────────┼───────────────┼───────────────────────────┤
+│ Ben     │ false                   │ true          │ true                      │
+│ Cas     │ false                   │ true          │ true                      │
+│ UvA     │ true                    │ true          │ false                     │
+└─────────┴─────────────────────────┴───────────────┴───────────────────────────┘
+```
+
+A few rules:
+
+- `IS LABELED` with a sublabel (see [Inheritance](property_graph.md#inheritance)) is true only for the rows that have that sublabel. A label the property graph does not have is an error: `Binder Error: IS LABELED Teacher: the label Teacher is not registered in property graph school`.
+- `PROPERTY_EXISTS` checks the name of the property as the property graph exports it, also when it was renamed with `PROPERTIES (... AS ...)`. Its second argument is a name, not a string.
+- On the unmatched side of an optional edge (`->?`), every predicate on that edge or the vertex after it is `NULL`.
+- The operands must be element variables of the `MATCH`, of the right kind: `k IS SOURCE OF a` with an edge `k` fails with `Binder Error: IS SOURCE OF: k is an edge variable, a vertex variable is required`.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) is bound to a list of edges and cannot be tested, except inside that edge's own `WHERE`.
+- Only a label name or a disjunction of names, such as `x IS LABELED Student|University`, can follow `IS LABELED`. The short form `x : A` is not supported in an expression and gives a parser error; write `x IS LABELED A`.
+
+## Same and different elements
+
+Two variables of a pattern can be bound to the same vertex or edge. Two predicates test for that:
+
+- `SAME(a, b, ...)` is true when all its variables are bound to the same element.
+- `ALL_DIFFERENT(a, b, ...)` is true when no two of its variables are bound to the same element.
+
+Both return a `BOOLEAN` and can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`, also inside `AND`, `OR` and `NOT`. With the `school` graph from [Element syntax](#element-syntax), the following query looks for students who know the same people as Ana. The pattern also finds Ana herself, as `SAME` shows:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[:Knows]->(b:Student)<-[:Knows]-(c:Student)
+  COLUMNS (b.name AS friend, c.name AS also_known_by, SAME(a, c) AS same_student)
+)
+ORDER BY ALL;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────┬──────────────┐
+│ friend  │ also_known_by │ same_student │
+│ varchar │    varchar    │   boolean    │
+├─────────┼───────────────┼──────────────┤
+│ Ben     │ Ana           │ true         │
+│ Cas     │ Ana           │ true         │
+│ Cas     │ Ben           │ false        │
+└─────────┴───────────────┴──────────────┘
+```
+
+`ALL_DIFFERENT` keeps only the matches with three different students:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[:Knows]->(b:Student)<-[:Knows]-(c:Student)
+  WHERE ALL_DIFFERENT(a, b, c)
+  COLUMNS (b.name AS friend, c.name AS also_known_by)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────┐
+│ friend  │ also_known_by │
+│ varchar │    varchar    │
+├─────────┼───────────────┤
+│ Cas     │ Ben           │
+└─────────┴───────────────┘
+```
+
+The predicates compare which element a variable is bound to, not its values: two rows with equal values are different elements, although `a = b` is true for them. Elements of different element tables are never the same. This also holds for one table that is listed twice in the property graph under different labels.
+
+The limits:
+
+- There must be at least two operands, and all of them must be vertex variables or all of them edge variables. A property is not accepted: `SAME(a.id, b.id)` fails with `Binder Error: SAME: the operand a.id is not an element variable`.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be compared with other elements, since it is bound to a list of edges. The vertices at its two ends can.
+- The variables of an optional edge (`->?`) and of the vertex after it are not accepted, since they may be bound to nothing.
+- Inside a `GRAPH_TABLE`, the predicates take precedence over a macro or function of your own named `same` or `all_different`.
+
 ## Longer and multiple patterns
 
 Patterns can chain any number of edges. Several patterns can also be listed in one `MATCH`, separated by commas. Variables that appear in more than one pattern refer to the same element. The following two queries both return the friends of friends of Jan:
@@ -269,6 +433,8 @@ FROM GRAPH_TABLE (snb
 ## The COLUMNS clause
 
 `COLUMNS` selects the columns returned by the `GRAPH_TABLE` and accepts any expression over the pattern variables, including aliases (`b.firstName AS friend`) and stars (`b.*`).
+
+A star selects the properties of the elements it covers. A star over an element without properties, such as an edge table declared with `NO PROPERTIES`, selects nothing, and a `COLUMNS` that is left without columns fails with `Binder Error: COLUMNS selects no column: the elements its stars cover export no properties`.
 
 The `COLUMNS` clause is optional. Without it, the columns of every named vertex in the pattern are returned. Duplicate column names get a suffix, for example `firstName` and `firstName_1`.
 
@@ -325,10 +491,9 @@ FROM GRAPH_TABLE (things
 
 The limits:
 
-- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be returned as a whole; `COLUMNS (k)` fails with `Referenced column "k" not found`. This does not apply to `{0,1}` and `{0,0}`, whose edge can be returned as a whole, with `NULL` fields on a path of length 0. Inside the edge's own `WHERE`, `k` stands for the one edge being tested.
 - A path variable with the same name as an element variable means the path.
 - Inside a lambda, a parameter with the same name as an element variable hides the element.
-- A whole undirected edge `-[e]-` has the columns of the edge table with the values of the edge as it is traversed, the same that `e.src` and `e.dst` return.
 - On the unmatched side of an optional edge the element is a struct whose fields are all `NULL`, not `NULL` itself (see [Optional edges](#optional-edges)).
 
 ## Optional edges
@@ -363,4 +528,4 @@ The limits of optional edges:
 - The variables of the optional edge and of the vertex after it cannot occur anywhere else in the `MATCH`.
 - An optional edge cannot be part of a path that has a path variable (`p = ...`).
 
-`?` makes an edge optional only when it follows the edge directly; the quantifier `{0,1}` is not optional in this sense (see [Quantifiers](path_finding.md#quantifiers)). `OPTIONAL MATCH` is not supported.
+`?` makes an edge optional only when it follows the edge directly; the quantifier `{0,1}` is not optional in this sense: it keeps no rows without an edge, but adds a row where the vertex after the edge is the vertex before it (see [Quantifiers](path_finding.md#quantifiers)). `OPTIONAL MATCH` is not supported.

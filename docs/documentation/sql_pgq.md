@@ -85,7 +85,7 @@ Thanks to DuckDB’s friendlier syntax ([blog post 1](https://duckdb.org/2022/05
 
 A `GRAPH_TABLE` can be used anywhere DuckDB accepts a table: in joins, subqueries, CTEs, `CREATE TABLE AS`, `INSERT INTO ... SELECT`, and `COPY`. The keyword can also be written as two words, `GRAPH TABLE`.
 
-[Pattern Matching](pattern_matching.md) describes the parts of a pattern in detail: element syntax, vertices without a label, edge directions, filters, the `COLUMNS` clause and optional edges.
+[Pattern Matching](pattern_matching.md) describes the parts of a pattern in detail: element syntax, vertices without a label, edge directions, filters, predicates on elements, the `COLUMNS` clause and optional edges.
 
 ## Path-finding
 
@@ -95,5 +95,6 @@ SQL/PGQ also has a concise syntax for finding paths, such as the shortest path b
 
 - `GRAPH_TABLE` queries can be prepared, with SQL `PREPARE` or through the prepared statements of a client API, and can take parameters such as `(a:Person WHERE a.id = $1)`.
 - `CREATE PROPERTY GRAPH` and the other property graph statements cannot be prepared with SQL `PREPARE` (`Parser Error: EXTENSION_STATEMENT is not a preparable statement`), but they can through the prepared statements of a client API.
+- A prepared `ALTER PROPERTY GRAPH` is checked when it is prepared and applied to the graph as it is each time it is executed, so changes made to the graph in between are kept. When the graph has changed so that the alteration no longer applies, the execution fails with the error the statement would give unprepared: for example `Binder Error: Property graph g does not exist` after the graph was dropped, or `Binder Error: edge table "k" is not part of property graph g` when a prepared `DROP EDGE TABLES (k)` runs a second time.
 - A `GRAPH_TABLE` query can also be run through DuckDB's `query()` table function, for example `FROM query('FROM GRAPH_TABLE (school MATCH (a:Student) COLUMNS (a.name))')`.
 - Views over a `GRAPH_TABLE` can only be created in an in-memory database. In a file-backed database, `CREATE VIEW` fails with `Cannot serialize a table function with process-local bind input`. Queries that read the view also need the grammar to be active.

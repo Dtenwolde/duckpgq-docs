@@ -126,11 +126,34 @@ FROM GRAPH_TABLE (metro
 └─────────┴───────┘
 ```
 
+An undirected edge, `(a)-[t]-(b)`, follows each track in both directions. The key columns of `t` are those of the stored row, also on a track walked backwards (see [Edge directions](pattern_matching.md#edge-directions)):
+
+```sql
+FROM GRAPH_TABLE (metro
+  MATCH (a:Station WHERE a.name = 'Park')-[t:Track]-(b:Station)
+  COLUMNS (b.name, t.from_line, t.from_stop, t.to_line, t.to_stop)
+) ORDER BY name;
+```
+```sql { .yaml .no-copy }
+┌─────────┬───────────┬───────────┬─────────┬─────────┐
+│  name   │ from_line │ from_stop │ to_line │ to_stop │
+│ varchar │  varchar  │   int32   │ varchar │  int32  │
+├─────────┼───────────┼───────────┼─────────┼─────────┤
+│ Harbour │ A         │         2 │ B       │       2 │
+│ Museum  │ B         │         1 │ B       │       2 │
+└─────────┴───────────┴───────────┴─────────┴─────────┘
+```
+
+An undirected edge needs a source key and a destination key with the same number of columns. Over `books` in the `travel` graph above, whose source key has one column and destination key two, `(p:Passenger)-[b:Books]-(f:Flight)` fails:
+
+```sql { .yaml .no-copy }
+Not implemented Error: Undirected edge pattern over edge table books, whose source key has 1 columns and destination key 2: the keys cannot be swapped
+```
+
 Some parts of DuckPGQ still use only the first key column:
 
 - The graph functions name each vertex in their result by the first column of its key, so two vertices can share a name there: `weakly_connected_component('metro', 'Station', 'Track')` returns the rows `A` and `B` twice each.
-- `dijkstra` and `k_hop_neighborhood` take their source as a single value and look it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
-- A single undirected edge, `(a)-[t]-(b)`, reverses only the first column of the key, so it returns wrong pairs. Write the two directions as `(a)-[t]->(b)` and `(a)<-[t]-(b)` instead.
+- `dijkstra`, `bellman_ford` and `k_hop_neighborhood` take their source as a single value and look it up in the first key column; `astar` does the same for its source and target, and its path lists the first key column.
 
 ### Edges must reference existing vertices
 
@@ -349,6 +372,49 @@ LIMIT 1;
 
 Vertex and edge tables can be qualified with a schema or an attached database, for example `VERTEX TABLES (s.Person)`. The property graph name can be qualified too: `CREATE PROPERTY GRAPH s.snb ...` creates the graph in schema `s`. Unqualified graphs are created in the `main` schema.
 
+The `REFERENCES` of an edge table names one of the vertex tables of the graph, by its table name or its alias. It does not have to be qualified the way the vertex table list is: a reference is matched to the table it resolves to in the database. In the following graph `Person` is listed without a schema, and the edges reference it as `main.Person` and `memory.main.Person`:
+
+```sql
+CREATE SCHEMA archive;
+CREATE TABLE Person (id BIGINT, name VARCHAR);
+INSERT INTO Person VALUES (1, 'Ana'), (2, 'Ben');
+CREATE TABLE archive.Person (id BIGINT, name VARCHAR);
+CREATE TABLE knows (src BIGINT, dst BIGINT);
+INSERT INTO knows VALUES (1, 2);
+
+CREATE PROPERTY GRAPH social
+VERTEX TABLES (Person)
+EDGE TABLES (
+  knows SOURCE KEY (src) REFERENCES main.Person (id)
+        DESTINATION KEY (dst) REFERENCES memory.main.Person (id)
+);
+
+FROM GRAPH_TABLE (social
+  MATCH (a:Person)-[k:knows]->(b:Person)
+  COLUMNS (a.name AS a_name, b.name AS b_name)
+);
+```
+```sql { .yaml .no-copy }
+┌─────────┬─────────┐
+│ a_name  │ b_name  │
+│ varchar │ varchar │
+├─────────┼─────────┤
+│ Ana     │ Ben     │
+└─────────┴─────────┘
+```
+
+A reference that resolves to a table that is not a vertex table of the graph fails, also when a vertex table has the same name in another schema. With `REFERENCES archive.Person (id)` in the graph above:
+
+```sql { .yaml .no-copy }
+Invalid Error: Table 'archive.Person' not found in the property graph social.
+```
+
+When the vertex table list has two tables of the same name in different schemas, such as `VERTEX TABLES (Person, archive.Person LABEL OldPerson)`, qualify the reference to pick one: `REFERENCES archive.Person (id)` connects the edge to `OldPerson`, `REFERENCES main.Person (id)` to `Person`. When the same table is listed twice under different aliases, as in `VERTEX TABLES (Person AS p1 LABEL x, Person AS p2 LABEL y)`, a qualified reference such as `main.Person` is ambiguous and fails; reference the table by its alias instead:
+
+```sql { .yaml .no-copy }
+Binder Error: Vertex table name "Person" is ambiguous in property graph g; the table is listed more than once; reference it by its alias
+```
+
 Property graph names are unique within a database, so an unqualified name such as `snb` refers to the graph regardless of its schema. A qualified name, in `GRAPH_TABLE`, `ALTER`, `DROP`, `DESCRIBE`, `SUMMARIZE` or a [graph function](graph_functions.md#naming-the-graph), has to match the catalog and schema the graph was created in.
 
 The catalog of a graph is the current name of its database, not the name the database had when the graph was created. After you copy or rename the database file, or move it with `EXPORT DATABASE` and `IMPORT DATABASE`, the graph is found under the new name. For a graph created in `first.db`, exported and imported into `second.db`:
@@ -508,6 +574,32 @@ PRAGMA show_property_graphs;
 ```
 
 When two transactions change the same property graph at the same time, no conflict is reported: the one that commits last wins.
+
+## Read-only databases
+
+On a database opened in read-only mode, for example with `duckdb -readonly social.db`, the property graphs stored in it can be queried, described and listed, but not changed. `CREATE`, `ALTER` and `DROP PROPERTY GRAPH` fail before they run, with the error DuckDB gives for `DROP TABLE`, and the graph stays as it was:
+
+```sql
+LOAD duckpgq;
+FROM GRAPH_TABLE (social
+  MATCH (a:Person)-[k:Knows]->(b:Person)
+  COLUMNS (a.name AS person, b.name AS knows));
+DROP PROPERTY GRAPH social;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────┐
+│ person  │  knows  │
+│ varchar │ varchar │
+├─────────┼─────────┤
+│ Ana     │ Bo      │
+└─────────┴─────────┘
+Invalid Input Error: Cannot execute statement of type "DROP" on database "social" which is attached in read-only mode!
+```
+
+`CREATE PROPERTY GRAPH` and `ALTER PROPERTY GRAPH` report the statement type `CREATE`. As with `DROP TABLE`, `DROP PROPERTY GRAPH IF EXISTS` of a graph that does not exist succeeds, and without `IF EXISTS` the missing graph is reported.
+
+What counts is the database the definitions are stored in, which is the database DuckDB was started with (see [Property graphs over attached databases](#create)). When that database is writable, a property graph can be created over the tables of a read-only attached database and queried as usual.
 
 ## Listing property graphs
 
