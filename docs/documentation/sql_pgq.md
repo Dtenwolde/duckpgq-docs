@@ -85,7 +85,7 @@ Thanks to DuckDB’s friendlier syntax ([blog post 1](https://duckdb.org/2022/05
 
 A `GRAPH_TABLE` can be used anywhere DuckDB accepts a table: in joins, subqueries, CTEs, `CREATE TABLE AS`, `INSERT INTO ... SELECT`, and `COPY`. The keyword can also be written as two words, `GRAPH TABLE`.
 
-[Pattern Matching](pattern_matching.md) describes the parts of a pattern in detail: element syntax, vertices without a label, edge directions, filters, the `COLUMNS` clause and optional edges.
+[Pattern Matching](pattern_matching.md) describes the parts of a pattern in detail: element syntax, vertices without a label, edge directions, filters, predicates on elements, the `COLUMNS` clause and optional edges.
 
 ## Path-finding
 
