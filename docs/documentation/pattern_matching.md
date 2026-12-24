@@ -116,6 +116,89 @@ ORDER BY name;
 
 `element_id` is not available for the variable of a quantified edge. On a path variable, `element_id(p)` returns a list of `rowid`s instead (see [Retrieving the path](path_finding.md#retrieving-the-path)).
 
+## Element predicates
+
+Five predicates test a vertex or edge variable of the `MATCH`. They return a `BOOLEAN` and can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`, and each can be negated with `NOT`:
+
+| Predicate | True when |
+|-----------|-----------|
+| `v IS [NOT] SOURCE OF e` | the vertex `v` is the source of the edge `e` |
+| `v IS [NOT] DESTINATION OF e` | the vertex `v` is the destination of the edge `e` |
+| `x IS [NOT] LABELED A` | the element `x` has label `A`, or one of several labels (see below) |
+| `e IS [NOT] DIRECTED` | the edge `e` is directed, which in DuckPGQ every edge is |
+| `PROPERTY_EXISTS(x, name)` | the table of the element `x` has a property called `name` |
+
+`IS SOURCE OF` and `IS DESTINATION OF` tell in which direction an any-directed edge `-[k]-` was matched. With the `school` graph from [Element syntax](#element-syntax), the students Cas knows or is known by:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  COLUMNS (b.name, a IS SOURCE OF k AS outgoing, a IS DESTINATION OF k AS incoming)
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬──────────┬──────────┐
+│  name   │ outgoing │ incoming │
+│ varchar │ boolean  │ boolean  │
+├─────────┼──────────┼──────────┤
+│ Ana     │ false    │ true     │
+│ Ben     │ false    │ true     │
+│ Dee     │ true     │ false    │
+└─────────┴──────────┴──────────┘
+```
+
+In `WHERE`, the predicate keeps only the matches in one direction, here the students who know Cas:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Cas')-[k:Knows]-(b:Student)
+  WHERE b IS SOURCE OF k
+  COLUMNS (b.name)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┐
+│  name   │
+│ varchar │
+├─────────┤
+│ Ana     │
+│ Ben     │
+└─────────┘
+```
+
+`IS LABELED` and `PROPERTY_EXISTS` are most useful with a label disjunction, where an element can come from several tables. A `COLUMNS` entry without `AS` is named the way the predicate is written:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[e:Knows|StudyAt]->(x:Student|University)
+  COLUMNS (x.name, x IS LABELED University, e IS DIRECTED, property_exists(e, since))
+)
+ORDER BY name;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────────────────────┬───────────────┬───────────────────────────┐
+│  name   │ x IS LABELED University │ e IS DIRECTED │ property_exists(e, since) │
+│ varchar │         boolean         │    boolean    │          boolean          │
+├─────────┼─────────────────────────┼───────────────┼───────────────────────────┤
+│ Ben     │ false                   │ true          │ true                      │
+│ Cas     │ false                   │ true          │ true                      │
+│ UvA     │ true                    │ true          │ false                     │
+└─────────┴─────────────────────────┴───────────────┴───────────────────────────┘
+```
+
+A few rules:
+
+- `IS LABELED` with a sublabel (see [Inheritance](property_graph.md#inheritance)) is true only for the rows that have that sublabel. A label the property graph does not have is an error: `Binder Error: IS LABELED Teacher: the label Teacher is not registered in property graph school`.
+- `PROPERTY_EXISTS` checks the name of the property as the property graph exports it, also when it was renamed with `PROPERTIES (... AS ...)`. Its second argument is a name, not a string.
+- On the unmatched side of an optional edge (`->?`), every predicate on that edge or the vertex after it is `NULL`.
+- The operands must be element variables of the `MATCH`, of the right kind: `k IS SOURCE OF a` with an edge `k` fails with `Binder Error: IS SOURCE OF: k is an edge variable, a vertex variable is required`.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) is bound to a list of edges and cannot be tested, except inside that edge's own `WHERE`.
+- Only a label name or a disjunction of names, such as `x IS LABELED Student|University`, can follow `IS LABELED`. The short form `x : A` is not supported in an expression and gives a parser error; write `x IS LABELED A`.
+
 ## Vertices without a label
 
 A vertex can be written without a label when the pattern decides its table. DuckPGQ picks the table in this order:
