@@ -2,7 +2,7 @@
 
 SQL/PGQ has a concise syntax for path-finding within a query. This enables us to find the shortest path length between any pairs of nodes in the graph.
 
-DuckPGQ supports finding `ANY SHORTEST` path between nodes, which is non-deterministic: when several shortest paths exist, any one of them is returned.
+DuckPGQ supports finding `ANY SHORTEST` path between nodes, which is non-deterministic: when several shortest paths exist, any one of them is returned. To find the path with the lowest total of an edge weight instead of the fewest edges, see [Cheapest paths](#cheapest-paths).
 
 The examples use the `snb` property graph created in [SQL/PGQ](sql_pgq.md#creating-the-property-graph). To query the shortest path length between Jan and the first five persons sorted alphabetically, use the following query:
 
@@ -148,6 +148,66 @@ The limits of quantified edges:
 
 A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, since otherwise the number of results could be infinite.
 
+## Cheapest paths
+
+`ANY SHORTEST` counts edges. To search by a weight on the edges instead, such as a distance or a travel time, give the quantified edge a `COST` and use the search prefix `ANY CHEAPEST`. Per pair of endpoints it keeps the walk whose edges have the lowest total cost, and `path_cost(<path variable>)` in `COLUMNS` returns that total. `ANY CHEAPEST` and `COST` are a DuckPGQ extension; they are not in the SQL/PGQ standard.
+
+The `COST` comes last in the edge, after its label and its `WHERE`. With the road graph of [Graph Functions](graph_functions.md#strongly-connected-component), the distance by road from Amsterdam to every city it can reach:
+
+```sql
+FROM GRAPH_TABLE (roads
+    MATCH p = ANY CHEAPEST (a:City WHERE a.name = 'Amsterdam')-[r:Road COST r.km]->*(b:City)
+    COLUMNS (b.name, path_cost(p) AS km)
+  )
+ORDER BY km, name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬───────┐
+│   name    │  km   │
+│  varchar  │ int64 │
+├───────────┼───────┤
+│ Amsterdam │     0 │
+│ Utrecht   │    45 │
+│ Arnhem    │   110 │
+│ Zwolle    │   110 │
+│ Groningen │   215 │
+└───────────┴───────┘
+```
+
+Arnhem is 110 km away through Utrecht (45 + 65), not 180 km through Zwolle. A city reaches itself at cost 0. These are the distances that the [`dijkstra`](graph_functions.md#weighted-shortest-paths-dijkstra) function returns, but here the source is chosen with a `WHERE` and the result can be combined with the rest of the pattern.
+
+The `COST` can be any numeric expression over the properties of its edge. An integer `COST` gives a `BIGINT` cost, any other number a `DOUBLE`. A `WHERE` in the edge restricts the edges that the walk may use. The travel time in hours at 60 km/h, over roads shorter than 100 km:
+
+```sql
+FROM GRAPH_TABLE (roads
+    MATCH p = ANY CHEAPEST (a:City WHERE a.name = 'Amsterdam')-[r:Road WHERE r.km < 100 COST r.km / 60]->*(b:City)
+    COLUMNS (b.name, round(path_cost(p), 2) AS hours)
+  )
+ORDER BY hours, name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬────────┐
+│   name    │ hours  │
+│  varchar  │ double │
+├───────────┼────────┤
+│ Amsterdam │    0.0 │
+│ Utrecht   │   0.75 │
+│ Arnhem    │   1.83 │
+└───────────┴────────┘
+```
+
+An edge whose cost is `NULL` is not used. A negative cost is an error, `Invalid Input Error: ANY CHEAPEST requires non-negative edge costs, found the cost -5`, and so is a total cost that does not fit in a `BIGINT`. Without a path variable, the pattern returns the pairs that some walk connects.
+
+The limits of `ANY CHEAPEST`:
+
+- `ANY CHEAPEST` needs a `COST`, and a `COST` needs `ANY CHEAPEST`; either one alone is a `Parser Error`. `path_cost(p)` of a path that is not `ANY CHEAPEST` is a `Binder Error`.
+- The pattern is a single directed edge (`->` or `<-`) quantified with `*` (or `{0,}`) between two vertex patterns, over an edge table whose source and destination are the same vertex table. Other quantifiers, an undirected edge and longer patterns give a `Not implemented Error`, for example `ANY CHEAPEST supports only the quantifier * on the edge with a COST`.
+- The `COST` can only refer to the properties of its own edge, and cannot contain an aggregate, a window function or a subquery.
+- Only the cost of the path is returned. `path_length`, `vertices`, `edges` and `element_id` of an `ANY CHEAPEST` path give `Not implemented Error: path_length(p) of the ANY CHEAPEST path p is not supported; path_cost(p) gives its cost`. To get the cheapest path itself between two nodes, use [`astar`](graph_functions.md#cheapest-path-between-two-nodes-a).
+- The search is slow when one source has many targets on a large graph. For the distances from one source to every node, `dijkstra` is much faster.
+
 ## Path modes and search prefixes
 
 The parser accepts the full set of SQL/PGQ search prefixes and path modes, but only the following are implemented:
@@ -155,6 +215,7 @@ The parser accepts the full set of SQL/PGQ search prefixes and path modes, but o
 | Syntax | Supported |
 |--------|-----------|
 | `ANY SHORTEST` | Yes |
+| `ANY CHEAPEST` (a DuckPGQ extension, see [Cheapest paths](#cheapest-paths)) | Yes |
 | `WALK` (the default path mode) | Yes |
 | `ALL SHORTEST` | Not yet |
 | `SHORTEST k` | Not yet |
