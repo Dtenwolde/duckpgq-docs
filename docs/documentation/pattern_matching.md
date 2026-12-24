@@ -355,6 +355,62 @@ FROM GRAPH_TABLE (snb
 └───────────┴────────────────────────────┘
 ```
 
+## Same and different elements
+
+Two variables of a pattern can be bound to the same vertex or edge. Two predicates test for that:
+
+- `SAME(a, b, ...)` is true when all its variables are bound to the same element.
+- `ALL_DIFFERENT(a, b, ...)` is true when no two of its variables are bound to the same element.
+
+Both return a `BOOLEAN` and can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`, also inside `AND`, `OR` and `NOT`. With the `school` graph from [Element syntax](#element-syntax), the following query looks for students who know the same people as Ana. The pattern also finds Ana herself, as `SAME` shows:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[:Knows]->(b:Student)<-[:Knows]-(c:Student)
+  COLUMNS (b.name AS friend, c.name AS also_known_by, SAME(a, c) AS same_student)
+)
+ORDER BY ALL;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────┬──────────────┐
+│ friend  │ also_known_by │ same_student │
+│ varchar │    varchar    │   boolean    │
+├─────────┼───────────────┼──────────────┤
+│ Ben     │ Ana           │ true         │
+│ Cas     │ Ana           │ true         │
+│ Cas     │ Ben           │ false        │
+└─────────┴───────────────┴──────────────┘
+```
+
+`ALL_DIFFERENT` keeps only the matches with three different students:
+
+```sql
+FROM GRAPH_TABLE (school
+  MATCH (a:Student WHERE a.name = 'Ana')-[:Knows]->(b:Student)<-[:Knows]-(c:Student)
+  WHERE ALL_DIFFERENT(a, b, c)
+  COLUMNS (b.name AS friend, c.name AS also_known_by)
+);
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬───────────────┐
+│ friend  │ also_known_by │
+│ varchar │    varchar    │
+├─────────┼───────────────┤
+│ Cas     │ Ben           │
+└─────────┴───────────────┘
+```
+
+The predicates compare which element a variable is bound to, not its values: two rows with equal values are different elements, although `a = b` is true for them. Elements of different element tables are never the same. This also holds for one table that is listed twice in the property graph under different labels.
+
+The limits:
+
+- There must be at least two operands, and all of them must be vertex variables or all of them edge variables. A property is not accepted: `SAME(a.id, b.id)` fails with `Binder Error: SAME: the operand a.id is not an element variable`.
+- The variable of a quantified edge (`-[k:Knows]->{1,2}`) cannot be compared with other elements, since it is bound to a list of edges. The vertices at its two ends can.
+- The variables of an optional edge (`->?`) and of the vertex after it are not accepted, since they may be bound to nothing.
+- Inside a `GRAPH_TABLE`, the predicates take precedence over a macro or function of your own named `same` or `all_different`.
+
 ## Longer and multiple patterns
 
 Patterns can chain any number of edges. Several patterns can also be listed in one `MATCH`, separated by commas. Variables that appear in more than one pattern refer to the same element. The following two queries both return the friends of friends of Jan:
