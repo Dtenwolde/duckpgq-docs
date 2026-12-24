@@ -261,6 +261,41 @@ SELECT *
 FROM weakly_connected_component('snb', 'Person', 'Knows');
 ```
 
+Which node of a component gives its `rowid` to `componentId` is not specified, and it can differ between versions of DuckPGQ. Use `componentId` to group or compare nodes within one query, and do not store it as a lasting name for a component. For a name that depends only on the data, take the smallest key in each component:
+
+```sql
+CREATE TABLE Station (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO Station VALUES (1, 'Harbour'), (2, 'Market'), (3, 'Museum'), (4, 'Airport'), (5, 'Hotel'), (6, 'Depot');
+CREATE TABLE Line (src INTEGER, dst INTEGER);
+INSERT INTO Line VALUES (1, 2), (3, 2), (4, 5), (5, 4);
+
+CREATE PROPERTY GRAPH transit
+  VERTEX TABLES (Station)
+  EDGE TABLES (
+    Line SOURCE KEY (src) REFERENCES Station (id)
+         DESTINATION KEY (dst) REFERENCES Station (id)
+  );
+
+SELECT min(s.id) AS component, list(s.name ORDER BY s.id) AS stations
+FROM weakly_connected_component('transit', 'Station', 'Line') w
+JOIN Station s ON s.id = w.id
+GROUP BY w.componentId
+ORDER BY component;
+```
+
+```text
+┌───────────┬───────────────────────────┐
+│ component │         stations          │
+│   int32   │         varchar[]         │
+├───────────┼───────────────────────────┤
+│         1 │ [Harbour, Market, Museum] │
+│         4 │ [Airport, Hotel]          │
+│         6 │ [Depot]                   │
+└───────────┴───────────────────────────┘
+```
+
+Harbour and Museum are in one component although neither can reach the other: both have a line to Market, and the direction of a line does not matter. Depot has no lines and is a component of its own.
+
 ## Strongly Connected Component
 
 A **Strongly Connected Component (SCC)** is a group of nodes in which every node can reach every other node by following the edges in their direction. The syntax and the result are those of the weakly connected component:
