@@ -509,6 +509,32 @@ PRAGMA show_property_graphs;
 
 When two transactions change the same property graph at the same time, no conflict is reported: the one that commits last wins.
 
+## Read-only databases
+
+On a database opened in read-only mode, for example with `duckdb -readonly social.db`, the property graphs stored in it can be queried, described and listed, but not changed. `CREATE`, `ALTER` and `DROP PROPERTY GRAPH` fail before they run, with the error DuckDB gives for `DROP TABLE`, and the graph stays as it was:
+
+```sql
+LOAD duckpgq;
+FROM GRAPH_TABLE (social
+  MATCH (a:Person)-[k:Knows]->(b:Person)
+  COLUMNS (a.name AS person, b.name AS knows));
+DROP PROPERTY GRAPH social;
+```
+
+```sql { .yaml .no-copy }
+┌─────────┬─────────┐
+│ person  │  knows  │
+│ varchar │ varchar │
+├─────────┼─────────┤
+│ Ana     │ Bo      │
+└─────────┴─────────┘
+Invalid Input Error: Cannot execute statement of type "DROP" on database "social" which is attached in read-only mode!
+```
+
+`CREATE PROPERTY GRAPH` and `ALTER PROPERTY GRAPH` report the statement type `CREATE`. As with `DROP TABLE`, `DROP PROPERTY GRAPH IF EXISTS` of a graph that does not exist succeeds, and without `IF EXISTS` the missing graph is reported.
+
+What counts is the database the definitions are stored in, which is the database DuckDB was started with (see [Property graphs over attached databases](#create)). When that database is writable, a property graph can be created over the tables of a read-only attached database and queried as usual.
+
 ## Listing property graphs
 
 To list the property graphs in the database, use the [`show_property_graphs`](pragma.md#show_property_graphs) pragma:
