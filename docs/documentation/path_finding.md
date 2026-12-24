@@ -184,6 +184,41 @@ The limits of quantified edges:
 
 A quantifier with an upper bound can also be used without `ANY SHORTEST`. A quantifier without an upper bound (`*`, `+`, `{n,}`) requires `ANY SHORTEST`, or `ANY CHEAPEST` for `*` (see [Cheapest paths](#cheapest-paths)), since otherwise the number of results could be infinite.
 
+## Filtering the endpoints of a path
+
+On a large graph, a path search is fast when it starts from a few vertices and slow when it starts from all of them. A filter on the vertices next to the quantified edge limits the search, whether it is written inside the element or in the `WHERE` after the pattern. The filter can be a comparison, a list or a subquery, and it can use query parameters. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), the paths that start at an invited student and do not end at Cas:
+
+```sql
+CREATE TABLE invited (student_id BIGINT);
+INSERT INTO invited VALUES (1), (2);
+
+FROM GRAPH_TABLE (school
+    MATCH p = ANY SHORTEST (a:Student)-[k:Knows]->+(b:Student)
+    WHERE a.id IN (SELECT student_id FROM invited) AND b.name <> 'Cas'
+    COLUMNS (a.name AS from_name, b.name AS to_name, path_length(p) AS length)
+  )
+ORDER BY from_name, to_name;
+```
+
+```sql { .yaml .no-copy }
+┌───────────┬─────────┬────────┐
+│ from_name │ to_name │ length │
+│  varchar  │ varchar │ int64  │
+├───────────┼─────────┼────────┤
+│ Ana       │ Ben     │      1 │
+│ Ana       │ Dee     │      2 │
+│ Ben       │ Dee     │      2 │
+└───────────┴─────────┴────────┘
+```
+
+Each condition of an `AND` is considered on its own. In a pattern with a path variable, the following filters give the correct result but do not limit the search, so the query can take minutes on a graph with tens of thousands of vertices if nothing else limits it:
+
+- A filter outside the `GRAPH_TABLE`. Move it into the pattern.
+- A subquery after the pattern that refers to the vertex, such as `WHERE EXISTS (SELECT 1 FROM invited i WHERE i.student_id = a.id)`. Write it with `IN`, as above, or move it inside the element.
+- A condition after the pattern that also refers to another element, such as `a.id = 1 OR c.name = 'UvA'` where `c` is not next to the quantified edge.
+- A condition after the pattern that calls a macro you created, a function such as `random()` or `nextval()`, or a window function.
+- A filter on a vertex that is not next to the quantified edge, such as `a` in `(a)-[k]->(b)-[r]->{1,2}(c)`, also when it is inside the element.
+
 ## Cheapest paths
 
 `ANY SHORTEST` counts edges. To search by a weight on the edges instead, such as a distance or a travel time, give the quantified edge a `COST` and use the search prefix `ANY CHEAPEST`. Per pair of endpoints it keeps the walk whose edges have the lowest total cost, and `path_cost(<path variable>)` in `COLUMNS` returns that total. `ANY CHEAPEST` and `COST` are a DuckPGQ extension; they are not in the SQL/PGQ standard.

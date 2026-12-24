@@ -272,6 +272,8 @@ FROM GRAPH_TABLE (snb
 └───────────┴────────────────────────────┘
 ```
 
+In a path search, such a `WHERE` can also limit where the search starts, see [Filtering the endpoints of a path](path_finding.md#filtering-the-endpoints-of-a-path).
+
 ## Element predicates
 
 Five predicates test a vertex or edge variable of the `MATCH`. They return a `BOOLEAN` and can be used in `COLUMNS`, in `WHERE` and in an element-local `WHERE`, and each can be negated with `NOT`:
