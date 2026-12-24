@@ -76,7 +76,7 @@ ORDER BY name;
 
 The zero-length row needs the vertices on both sides of the edge to be in the same table. `(a:Student)-[s:StudyAt]->{0,1}(x:Student|University)` returns each student's university and the student itself. A vertex without a label next to a `{0,1}` edge gets its table from the edge alone, so `(a:Student)-[s:StudyAt]->{0,1}(x)` binds `x` to `University` and has no zero-length rows. With `ANY SHORTEST`, the zero-length row has `path_length(p)` 0, also for a vertex with an edge to itself. A pattern can have at most ten `{0,1}` edges; with label disjunctions, fewer.
 
-With an upper bound above 1, DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
+With an upper bound above 1, or none, DuckPGQ returns one row for each pair of matched source and destination vertices. With `ANY SHORTEST`, the path returned is the shortest walk whose length lies within the bounds; vertices and edges may repeat on it, so a vertex can reach itself through a cycle. With the `school` graph from [Element syntax](pattern_matching.md#element-syntax), Ana knows Cas directly, but with `{2,3}` the path through Ben is returned:
 
 ```sql
 FROM GRAPH_TABLE (school
